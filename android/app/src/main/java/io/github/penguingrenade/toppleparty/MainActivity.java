@@ -1,9 +1,11 @@
 package io.github.penguingrenade.toppleparty;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -70,6 +72,8 @@ public class MainActivity extends Activity {
                 return true;
             }
 
+            // Android 6 and later call this one; older versions call the one below it
+            @TargetApi(Build.VERSION_CODES.M)
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) showOffline(String.valueOf(error.getDescription()));
