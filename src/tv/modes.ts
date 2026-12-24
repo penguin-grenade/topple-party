@@ -4,7 +4,7 @@ import type { Game, Player } from './game';
 import { BLOCK_TYPES, isPrize, type BlockType } from './sim/blocks';
 import { buildLevel, levelsFor, PRACTICE, type LevelDef } from './sim/levels';
 import { TOWERS, TOWER_CONTACT_HZ, frameTower, type TowerDef } from './sim/towers';
-import { isPiece, pieceAxis, pieceLength, outDistance, outThreshold, pullReach, snapshotOf, fallenPieces, fallenCrown, spillPenalty, type Pose } from './sim/pull';
+import { isPiece, pieceAxis, pieceLength, outDistance, outThreshold, pullReach, snapshotOf, fallenPieces, fallenCrown, spillPenalty, towerAbove, type Pose } from './sim/pull';
 import * as THREE from 'three';
 import { pos, type Entity, type SimEvent, type V3 } from './sim/sim';
 
@@ -15,6 +15,8 @@ export interface HudPart {
   sub?: string;
   urgent?: boolean;
   showJoin?: boolean;
+  /** put `center` under `left` instead, clear of whatever stands in the middle of the picture */
+  aside?: boolean;
 }
 export type ScoreEvent = Extract<SimEvent, { e: 'score' }>;
 
@@ -67,24 +69,60 @@ function pickLevels(defs: LevelDef[], n: number): LevelDef[] {
 const seed = () => Math.floor(Math.random() * 1e9);
 
 // =============================================================================== Lobby practice
+/** The part of the picture the lobby's panels and player chips leave free (see frameTower). */
+const LOBBY_ROOM = { side: 0.34, up: 0.9, down: 0.72 };
+
+/** Something to look at, and to throw at, while everyone joins. For Tower Pull it's the tower picked to start with. */
 export class PracticeMode extends Mode {
   private idleT = 0;
+  /** what stands on the island, what was picked last, and how long ago that was */
+  private shown: LevelDef = PRACTICE;
+  private wanted: LevelDef = PRACTICE;
+  private wantedT = 0;
+  /** a tower has had balls thrown at it */
+  private hit = false;
+
+  private picked(): LevelDef {
+    return this.game.selMode === 'pull' ? TOWERS[this.game.towerStart] : PRACTICE;
+  }
   start() {
-    this.game.loadLevel(buildLevel(PRACTICE, seed()));
+    const g = this.game;
+    const def = (this.shown = this.wanted = this.picked());
+    const spec = buildLevel(def, seed());
+    if (def !== PRACTICE) spec.cam = frameTower(spec, (def as TowerDef).yaw, LOBBY_ROOM).cam;
+    g.loadLevel(spec, def === PRACTICE ? {} : { autoScore: false, contactHz: TOWER_CONTACT_HZ });
+    if (def !== PRACTICE) g.sim.settle(1); // wake it all at once, or it slumps (see settle)
+    this.idleT = 0;
+    this.hit = false;
   }
   update(dt: number) {
+    // follow the picker, but only once it rests: building a big tower takes a TV a moment
+    const want = this.picked();
+    if (want !== this.wanted) {
+      this.wanted = want;
+      this.wantedT = 0;
+    }
+    this.wantedT += dt;
+    if (want !== this.shown) {
+      if (this.wantedT > 0.3) this.start();
+      return;
+    }
     const sim = this.game.sim;
-    const blocks = sim.blocks();
-    const left = blocks.filter((b) => !b.scored).length;
-    if ((left <= 4 || sim.time > 120) && sim.settled()) {
-      this.idleT += dt;
-      if (this.idleT > 2) {
-        this.idleT = 0;
-        for (const b of blocks) if (!b.scored) this.game.renderer.fx.poof(pos(b), '#ffffff', 3);
-        this.start();
-        this.game.sfx.pop();
-      }
-    } else this.idleT = 0;
+    const left = sim.blocks().filter((b) => !b.scored);
+    let again: boolean;
+    if (want === PRACTICE) again = (left.length <= 4 || sim.time > 120) && sim.settled();
+    else {
+      // a tower goes back up once the last ball has rolled away
+      const balls = sim.ents.some((e) => e.kind === 'ball' && !e.gone);
+      this.hit ||= balls;
+      again = this.hit && !balls;
+    }
+    this.idleT = again ? this.idleT + dt : 0;
+    if (this.idleT > 2) {
+      for (const b of left.slice(0, 40)) this.game.renderer.fx.poof(pos(b), '#ffffff', 3);
+      this.start();
+      this.game.sfx.pop();
+    }
   }
   canThrow() {
     return true;
@@ -374,10 +412,13 @@ export class BestShotMode extends Mode {
 }
 
 // =============================================================================== Tower Pull (turns)
-/** The tower for round `i` of a game that starts at tower `start` (past the last one, it stays there). */
+/** The tower for round `i` of a game that starts at tower `start` (after the last one comes the first). */
 export function towerFor(start: number, i: number): TowerDef {
-  return TOWERS[Math.max(0, Math.min(TOWERS.length - 1, start + i))];
+  return TOWERS[(start + i) % TOWERS.length];
 }
+
+/** The colour of the puff a piece leaves behind. */
+const dustOf = (e: Entity) => (e.type === 'jgold' ? '#ffd23f' : e.color ?? '#f4d29b');
 
 export class PullMode extends Mode {
   private tower = 0;
@@ -399,9 +440,9 @@ export class PullMode extends Mode {
   private checkMsg = '';
   private endMsg = '';
   private creakT = 0;
-  /** height range of the tower's pieces when built (lower pieces are worth more) */
-  private lowY = 0;
-  private highY = 1;
+  /** how much tower stood on each piece when it was built (more makes a piece worth more), and the most any has */
+  private above = new Map<Entity, number>();
+  private most = 1;
   // ---- this turn
   /** the piece the player last took hold of (if it tips out on its own, that's their pull) */
   private handled: Entity | null = null;
@@ -431,15 +472,14 @@ export class PullMode extends Mode {
     // wake it all at once so it settles gently instead of slumping as it wakes body by body
     g.sim.settle(30);
     g.renderer.camLimits = frame.limits;
-    const ys = g.sim.blocks().filter(isPiece).map((e) => e.home.y);
-    this.lowY = Math.min(...ys);
-    this.highY = Math.max(this.lowY + 0.1, ...ys);
+    this.above = towerAbove(g.sim.blocks());
+    this.most = Math.max(0.1, ...this.above.values());
     this.phase = 'build';
     this.t = 0;
     this.grabbed = null;
     this.rubble.clear();
     this.snapshot.clear(); // the last tower's pieces are gone, which would read as "fallen"
-    g.hud.banner(`Tower ${this.tower + 1} of ${g.rounds}: ${esc(this.def.name)}`, esc(this.def.blurb), '#ffd23f', 3500);
+    g.hud.banner(esc(this.def.name), esc(this.def.blurb), '#ffd23f', 3500, 'low');
     g.pushViews();
   }
   private nextTurn() {
@@ -464,12 +504,12 @@ export class PullMode extends Mode {
     // each turn starts at the default height/zoom, looking from wherever the last player left the camera
     g.renderer.lift = 0;
     g.renderer.zoom = 1;
-    g.hud.banner(`${next.name}'s turn`, 'Drag the camera pad to look around · hold GRAB to pull', next.color, 1800);
+    g.hud.banner(`${next.name}'s turn`, 'Drag the camera pad to look around · hold GRAB to pull', next.color, 1800, 'high');
     g.buzz(next, [60, 60, 60]);
     g.pushViews();
   }
   private takeSnapshot() {
-    this.snapshot = snapshotOf(this.game.sim.blocks());
+    this.snapshot = snapshotOf(this.game.sim);
   }
   private movement(): number {
     let m = 0;
@@ -480,10 +520,10 @@ export class PullMode extends Mode {
     }
     return m;
   }
-  /** Points for pulling a piece out: deeper is harder; long and gold pieces pay extra. */
+  /** Points for pulling a piece out: the more tower it carries, the better; long and gold pieces pay extra. */
   pieceValue(e: Entity): number {
-    const depth = (this.highY - e.home.y) / (this.highY - this.lowY);
-    return 5 + Math.round(13 * Math.max(0, Math.min(1, depth))) + (pieceLength(e) >= 5 ? 3 : 0) + (e.type === 'jgold' ? 15 : 0);
+    const load = (this.above.get(e) ?? 0) / this.most;
+    return 5 + Math.round(13 * load) + (pieceLength(e) >= 5 ? 3 : 0) + (e.type === 'jgold' ? 15 : 0);
   }
   /** Pieces the active player may grab: still in the tower, not knocked down this turn. */
   private grabbable(e: Entity | null | undefined): e is Entity {
@@ -494,8 +534,9 @@ export class PullMode extends Mode {
    * rubble, except the player's own piece tipping out, which counts as pulling it.
    */
   private watchFalls(): boolean {
-    if (fallenCrown(this.snapshot)) {
-      this.topple();
+    const crown = fallenCrown(this.snapshot);
+    if (crown) {
+      this.topple(crown);
       return true;
     }
     for (const e of fallenPieces(this.snapshot, this.rubble)) {
@@ -558,10 +599,12 @@ export class PullMode extends Mode {
           else this.resolveTurn();
         }
         break;
-      case 'result':
-        if (fallenCrown(this.snapshot)) this.topple();
+      case 'result': {
+        const crown = fallenCrown(this.snapshot);
+        if (crown) this.topple(crown);
         else if (this.t > this.resultFor) this.nextTurn();
         break;
+      }
       case 'toppled':
         if (this.t > 4.8) {
           this.tower++;
@@ -579,7 +622,7 @@ export class PullMode extends Mode {
     const g = this.game;
     for (const e of this.rubble) {
       if (!e.gone) {
-        g.renderer.fx.poof(pos(e), '#f4d29b', 6);
+        g.renderer.fx.poof(pos(e), dustOf(e), 6);
         g.sim.remove(e);
       }
       this.snapshot.delete(e);
@@ -599,7 +642,7 @@ export class PullMode extends Mode {
       const pen = spillPenalty(this.fell);
       g.award(a, -pen, this.pendingAt);
       const what = `${this.fell} piece${this.fell > 1 ? 's' : ''} fell`;
-      g.hud.banner('SPILL!', `<span style="color:${a.color}">${a.name}</span>: ${what} (−${pen}). The tower stands, so play on!`, '#ff9f43', 2600);
+      g.hud.banner('SPILL!', `<span style="color:${a.color}">${a.name}</span>: ${what} (−${pen}). The tower stands, so play on!`, '#ff9f43', 2600, 'high');
       g.sfx.sad();
       g.buzz(a, [120, 60, 120]);
       this.checkMsg = `Spill! −${pen}`;
@@ -611,7 +654,7 @@ export class PullMode extends Mode {
     // nothing left to pull? then this tower is done
     if (!g.sim.blocks().some((e) => isPiece(e))) {
       this.endMsg = 'Tower cleared!';
-      g.hud.banner('TOWER CLEARED!', 'Every piece is out and the crown never fell.', '#33c46a', 4200);
+      g.hud.banner('TOWER CLEARED!', 'Every piece is out and the crown never fell.', '#33c46a', 4200, 'high');
       this.phase = 'toppled';
       this.t = 0;
       g.pushViews();
@@ -640,7 +683,7 @@ export class PullMode extends Mode {
     if (this.grabbed === e) g.sim.grabEnd();
     const p = pos(e);
     this.pendingAt = p;
-    g.renderer.fx.poof(p, e.type === 'jgold' ? '#ffd23f' : '#f4d29b', 10);
+    g.renderer.fx.poof(p, dustOf(e), 10);
     g.renderer.fx.sparkle(p, a.color, 16);
     g.sim.remove(e);
     this.snapshot.delete(e);
@@ -654,29 +697,32 @@ export class PullMode extends Mode {
     g.pushViews();
   }
 
-  private topple() {
+  /** A crown came down, and that ends the tower. With up to a dozen crowns about, the one that fell gets a red outline. */
+  private topple(crown: Entity) {
     const g = this.game;
     const a = this.active;
     this.release();
     this.phase = 'toppled';
     this.endMsg = '';
     this.t = 0;
-    g.renderer.setOutline(null);
+    const lost = crown.gone; // right off the island
+    const at = lost ? { x: 0, y: 6, z: 0 } : pos(crown);
+    g.renderer.setOutline(lost ? null : crown, '#ff5a6e');
+    g.renderer.fx.sparkle(at, '#ff5a6e', 24);
     g.sfx.sad();
     g.renderer.fx.shake = 0.5;
     if (a) {
-      g.award(a, -15, { x: 0, y: 6, z: 0 });
-      g.hud.banner('TOPPLED!', `<span style="color:${a.color}">${a.name}</span> brought a crown down (−15)`, '#ff5a6e', 4200);
+      g.award(a, -15, at);
+      g.hud.banner('TOPPLED!', `<span style="color:${a.color}">${a.name}</span> brought a crown down (−15)`, '#ff5a6e', 4200, 'high');
       g.buzz(a, [300, 100, 300]);
     }
     g.pushViews();
   }
 
   private release() {
-    if (this.grabbed) {
-      this.game.sim.grabEnd();
-      this.grabbed = null;
-    }
+    if (!this.grabbed) return;
+    this.game.sim.grabEnd();
+    this.grabbed = null;
     this.game.renderer.setOutline(null);
   }
 
@@ -725,6 +771,7 @@ export class PullMode extends Mode {
   onLeave(p: Player) {
     if (p === this.active && (this.phase === 'turn' || this.phase === 'intro')) {
       this.release();
+      this.game.renderer.setOutline(null);
       this.phase = 'check';
       this.t = 0;
     }
@@ -761,6 +808,7 @@ export class PullMode extends Mode {
       left,
       center: `<span style="color:${a.color}">${a.name}</span>`,
       sub: this.phase === 'turn' ? 'must pull a piece out' : this.phase === 'check' ? 'settling…' : '',
+      aside: true, // the crown is up there
     };
   }
 }

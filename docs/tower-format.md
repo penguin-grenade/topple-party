@@ -6,8 +6,8 @@ format it reads and writes, for anyone building another tool.
 A **tower file** is a JSON description of one Tower Pull tower: a flat list of pieces, so any
 tool can write one and the game can play it. This is the contract between a tower designer and
 the game. Every built-in tower is exported in this format in [`public/towers/examples/`](../public/towers/examples/)
-(`npm run towers:export` regenerates them), so there are 21 worked examples, from the 42-piece
-Classic to the 632-piece Metropolis.
+(`npm run towers:export` regenerates them), so there are 35 worked examples, from the 42-piece
+Classic to the 632-piece Metropolis, and from plain wood to a painted dragon.
 
 ```json
 {
@@ -23,7 +23,7 @@ Classic to the 632-piece Metropolis.
   "pieces": [
     {"x": 0, "y": 1, "z": -1.02, "len": 3},
     {"x": 0, "y": 1, "z": 0, "len": 3, "gold": true},
-    {"x": 0, "y": 1, "z": 1.02, "len": 3},
+    {"x": 0, "y": 1, "z": 1.02, "len": 3, "color": "#d8433b"},
     {"x": -1.02, "y": 1.603, "z": 0, "len": 3, "ang": 90},
     {"x": 0, "y": 1.603, "z": 0, "len": 3, "ang": 90},
     {"x": 1.02, "y": 1.603, "z": 0, "len": 3, "ang": 90}
@@ -54,8 +54,8 @@ Classic to the 632-piece Metropolis.
 | `name` | yes | Shown in the tower picker and HUD, up to 40 characters. |
 | `blurb` | no | One line (up to 140 characters) shown on the TV when the tower is built. |
 | `yaw` | no | Camera direction in degrees around the tower; 0 is straight on from the front, the default is 35.6 (a 3/4 view). Framing (distance, height, zoom limits) is automatic. |
-| `plinths` | yes | The stands the tower is built on. Each has `x`, `z`, footprint `w` (along x) and `d` (along z), height `h` (default 1, so its top is at `y = 1`), and `ang` in degrees. |
-| `pieces` | yes | Pullable pieces (1 to 1500). `x`, `z` are the centre; `y` the bottom; `len` the length along its long side; `ang` the direction it runs in degrees (0 = along x, 90 = along z, anything in between is allowed); `gold: true` makes it a gold piece (+15 when pulled); `w` (default 1) and `h` (default 0.6) change its width and height (rarely wanted). |
+| `plinths` | yes | The stands the tower is built on. Each has `x`, `z`, footprint `w` (along x) and `d` (along z), height `h` (default 1, so its top is at `y = 1`), `ang` in degrees, and `color`. Plinths never move, so they also make cheap scenery. |
+| `pieces` | yes | Pullable pieces (1 to 1500). `x`, `z` are the centre; `y` the bottom; `len` the length along its long side; `ang` the direction it runs in degrees (0 = along x, 90 = along z, anything in between is allowed); `gold: true` makes it a gold piece (+15 when pulled); `color` paints it, as `"#rrggbb"` (plain wood without it; gold pieces stay gold); `w` (default 1) and `h` (default 0.6) change its width and height (rarely wanted). |
 | `crowns` | yes | Crowns (0 to 24). `x`, `z` centre, `y` bottom, `size` edge length (default 1; the built-in towers use 0.7–0.8 for crowns perched on ledges). A tower ends when a crown falls; with no crowns it ends when every piece is out. |
 | `source` | no | Ignored by the game. Put the design tool's own representation here so the file can be reopened for editing. |
 

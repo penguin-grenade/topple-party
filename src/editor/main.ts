@@ -3,18 +3,17 @@
 import { checkTowerJson, formatTowerJson, parseTowerJson, towerFromJson, type TowerJson, type PieceJson, type CrownJson, type PlinthJson } from '../tv/sim/towerFile';
 import { buildLevel } from '../tv/sim/levels';
 import { Sim, initPhysics, type Entity } from '../tv/sim/sim';
-import { TOWER_CONTACT_HZ } from '../tv/sim/towers';
+import { TOWERS, TOWER_CONTACT_HZ, towerSets } from '../tv/sim/towers';
 import { PullRun, SettleRun, towerCenter } from '../tv/sim/pullSim';
 import { LAYER_H, Model, emptyTower, r, type Ref } from './model';
 import { Plan, type Settings, type Tool } from './plan';
 import { View3D } from './view3d';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const EXAMPLES = ['classic', 'square', 'ziggurat', 'lighthouse', 'twister', 'lean', 'scales', 'gate', 'arch', 'colossus', 'buttress', 'corkscrew', 'pivot', 'corbel', 'trident', 'j78d', 'aqueduct', 'citadel', 'babel', 'cathedral', 'metropolis'];
 const LEN_PRESETS = [2.02, 3, 3.04, 4.06, 5.08, 6.1, 8.14, 10.18];
 
 const model = new Model();
-const settings: Settings = { tool: 'piece', len: 3, ang: 0, gold: false, crownSize: 1, plinthH: 1, snap: 0.51 };
+const settings: Settings = { tool: 'piece', len: 3, ang: 0, gold: false, color: null, crownSize: 1, plinthH: 1, snap: 0.51 };
 const plan = new Plan($<HTMLCanvasElement>('plan'), model, settings);
 const view = new View3D($<HTMLCanvasElement>('view'), model);
 
@@ -81,6 +80,33 @@ goldInput.onchange = () => {
   settings.gold = goldInput.checked;
   applyToSelection((p) => (p.gold = settings.gold));
   plan.draw();
+};
+// paint: for whatever is placed from now on, and for the pieces and plinths selected now
+const paintInput = $<HTMLInputElement>('pPaint'), colorInput = $<HTMLInputElement>('pColor');
+function setPaint() {
+  settings.color = paintInput.checked ? colorInput.value : null;
+  const refs = model.selection.filter((s) => s.kind !== 'crown');
+  if (refs.length)
+    model.edit(
+      () => {
+        for (const s of refs) {
+          const b = model.get(s) as PieceJson | PlinthJson;
+          if (settings.color) b.color = settings.color;
+          else delete b.color;
+        }
+      },
+      { coalesce: true },
+    );
+  plan.draw();
+}
+colorInput.oninput = () => {
+  paintInput.checked = true;
+  setPaint();
+};
+colorInput.onchange = () => model.endDrag(); // the colour window closed
+paintInput.onchange = () => {
+  setPaint();
+  model.endDrag();
 };
 crownInput.oninput = () => (settings.crownSize = Math.max(0.4, Math.min(2, Number(crownInput.value) || 1)));
 plinthInput.oninput = () => (settings.plinthH = Math.max(0.1, Math.min(10, Number(plinthInput.value) || 1)));
@@ -363,11 +389,11 @@ function loadText(text: string, from: string) {
   toast(`Loaded ${tower.name} (${tower.pieces.length} pieces)`);
 }
 const ex = $<HTMLSelectElement>('examples');
-for (const id of EXAMPLES) {
-  const o = document.createElement('option');
-  o.value = id;
-  o.textContent = id;
-  ex.appendChild(o);
+for (const { name, from, count } of towerSets()) {
+  const g = document.createElement('optgroup');
+  g.label = name;
+  for (const t of TOWERS.slice(from, from + count)) g.append(new Option(t.name, t.id));
+  ex.append(g);
 }
 ex.onchange = async () => {
   const id = ex.value;
@@ -447,13 +473,13 @@ function refreshChecks() {
     si.style.display = '';
     if (s.kind === 'piece') {
       const p = b as PieceJson;
-      si.innerHTML = `<b>Piece ${s.i}</b> · x ${p.x} · y ${p.y} · z ${p.z} · len ${p.len} · ${p.ang ?? 0}°${p.gold ? ' · gold' : ''}`;
+      si.innerHTML = `<b>Piece ${s.i}</b> · x ${p.x} · y ${p.y} · z ${p.z} · len ${p.len} · ${p.ang ?? 0}°${p.gold ? ' · gold' : ''}${p.color ? ` · ${p.color}` : ''}`;
     } else if (s.kind === 'crown') {
       const k = b as CrownJson;
       si.innerHTML = `<b>Crown ${s.i}</b> · x ${k.x} · y ${k.y} · z ${k.z} · size ${k.size ?? 1}`;
     } else {
       const p = b as PlinthJson;
-      si.innerHTML = `<b>Plinth ${s.i}</b> · x ${p.x} · z ${p.z} · ${p.w} × ${p.d} · h ${p.h ?? 1}`;
+      si.innerHTML = `<b>Plinth ${s.i}</b> · x ${p.x} · z ${p.z} · ${p.w} × ${p.d} · h ${p.h ?? 1}${p.color ? ` · ${p.color}` : ''}`;
     }
   } else if (model.selection.length > 1) {
     si.style.display = '';

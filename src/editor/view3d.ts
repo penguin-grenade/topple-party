@@ -21,6 +21,15 @@ const MATS = {
   fell: mat('#ff5a6e', { emissive: new THREE.Color('#ff5a6e'), emissiveIntensity: 0.4 }),
   grabbed: mat('#7fd6ff', { emissive: new THREE.Color('#7fd6ff'), emissiveIntensity: 0.6 }),
 };
+const paints = new Map<string, THREE.MeshStandardMaterial>();
+/** Paint of any colour, or `plain` when there is none; `onLayer` glows like the other pieces of the current layer. */
+function paint(color: string | undefined, plain: THREE.MeshStandardMaterial, onLayer = false) {
+  if (!color) return plain;
+  const key = `${color}${onLayer}`;
+  let m = paints.get(key);
+  if (!m) paints.set(key, (m = mat(color, onLayer ? { emissive: new THREE.Color('#2a6cff'), emissiveIntensity: 0.28 } : {})));
+  return m;
+}
 
 export class View3D {
   readonly gl: THREE.WebGLRenderer;
@@ -138,13 +147,13 @@ export class View3D {
     for (const [obj, ref] of this.refOf) {
       const mesh = obj as THREE.Mesh;
       const sel = m.isSelected(ref);
-      if (ref.kind === 'plinth') mesh.material = sel ? MATS.plinthSel : MATS.plinth;
+      if (ref.kind === 'plinth') mesh.material = sel ? MATS.plinthSel : paint(m.tower.plinths[ref.i]?.color, MATS.plinth);
       else if (ref.kind === 'crown') mesh.material = sel ? MATS.crownSel : MATS.crown;
       else {
         const p = m.tower.pieces[ref.i];
         if (!p) continue; // the document changed and the rebuild is still queued
         const onLayer = Math.abs(p.y - y) < 0.01;
-        mesh.material = sel ? MATS.woodSel : p.gold ? (onLayer ? MATS.goldLayer : MATS.gold) : onLayer ? MATS.woodLayer : MATS.wood;
+        mesh.material = sel ? MATS.woodSel : p.gold ? (onLayer ? MATS.goldLayer : MATS.gold) : paint(p.color, onLayer ? MATS.woodLayer : MATS.wood, onLayer);
       }
     }
   }
@@ -164,12 +173,12 @@ export class View3D {
     this.simGroup.clear();
     this.simMeshes.clear();
     for (const e of sim.ents) {
-      const m = new THREE.Mesh(this.geo(e.size.x, e.size.y, e.size.z), e.type === 'crown' ? MATS.crown : e.type === 'jgold' ? MATS.gold : MATS.wood);
+      const m = new THREE.Mesh(this.geo(e.size.x, e.size.y, e.size.z), e.type === 'crown' ? MATS.crown : e.type === 'jgold' ? MATS.gold : paint(e.color, MATS.wood));
       this.simGroup.add(m);
       this.simMeshes.set(e, m);
     }
     for (const p of this.model.tower.plinths) {
-      const m = new THREE.Mesh(this.geo(p.w, p.h ?? 1, p.d), MATS.plinth);
+      const m = new THREE.Mesh(this.geo(p.w, p.h ?? 1, p.d), paint(p.color, MATS.plinth));
       m.position.set(p.x, (p.h ?? 1) / 2, p.z);
       m.rotation.y = ((p.ang ?? 0) * Math.PI) / 180;
       this.simGroup.add(m);

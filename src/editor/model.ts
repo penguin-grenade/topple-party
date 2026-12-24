@@ -101,7 +101,8 @@ export class Model {
     this.redoStack = [];
     this.tower = t;
     this.selection = [];
-    this.layerY = this.levels()[0] ?? 1;
+    // start on the lowest layer of pieces: some plinths are only scenery, lower than what the tower stands on
+    this.layerY = this.tower.pieces.length ? r(Math.min(...this.tower.pieces.map((p) => p.y))) : this.levels()[0] ?? 1;
     this.tidy();
     this.autosave();
     this.emit();

@@ -1,13 +1,11 @@
-// Tower Pull towers, from the classic stack up to the Colossus. Each tower is a LevelDef built from
-// wooden pieces (type 'jenga', any length) plus crowns that must not fall.
+// Tower Pull towers, from the classic stack up to the Metropolis, then the Wonders (see ./wonders).
+// Each tower is a LevelDef built from pieces (type 'jenga', any length) plus crowns that must not fall.
 
-import { type Builder, type CamSpec, type LevelDef, type LevelSpec } from './levels';
+import { CAM_FOV, type CamSpec, type LevelDef, type LevelSpec } from './levels';
+import { H, PIECE_H, PITCH, X, Z, alt, crown, fill, layer, piece, span } from './towerKit';
+import { WONDERS } from './wonders';
 
-export const PIECE_H = 0.6;
-const GAP = 0.003; // Builder.box() leaves this gap under every block
-const PITCH = 1.02; // centre-to-centre spacing of side-by-side pieces (1 wide + 0.02 gap)
-export const X = 0;
-export const Z = Math.PI / 2;
+export { PIECE_H, X, Z, crown, fill, layer, piece, span };
 
 export interface CamLimits {
   liftMin: number;
@@ -26,72 +24,6 @@ export interface TowerDef extends LevelDef {
   yaw?: number;
 }
 
-interface LayerOpts {
-  /** number of side-by-side pieces */
-  n: number;
-  /** piece length */
-  len: number;
-  /** direction the pieces run: 0 = along x, PI/2 = along z, anything else for twisted towers */
-  ang?: number;
-  cx?: number;
-  cz?: number;
-  pitch?: number;
-  /** slots (0..n-1) left empty */
-  skip?: number[];
-  /** slide pieces along their length (one value, or one per slot) */
-  shift?: number | number[];
-  /** slots made of gold (worth a bonus when pulled out) */
-  gold?: number[];
-}
-
-/** One layer of parallel pieces with its bottom at `y`. Returns the layer's top. */
-export function layer(b: Builder, y: number, o: LayerOpts): number {
-  const ang = o.ang ?? X;
-  // rotY = ang turns local +x into (cos, 0, -sin); local +z (the side-by-side direction) into (sin, 0, cos)
-  const ax = Math.cos(ang), az = -Math.sin(ang);
-  const px = Math.sin(ang), pz = Math.cos(ang);
-  const pitch = o.pitch ?? PITCH;
-  for (let k = 0; k < o.n; k++) {
-    if (o.skip?.includes(k)) continue;
-    const off = (k - (o.n - 1) / 2) * pitch;
-    const sh = Array.isArray(o.shift) ? o.shift[k] ?? 0 : o.shift ?? 0;
-    b.box(o.gold?.includes(k) ? 'jgold' : 'jenga', (o.cx ?? 0) + px * off + ax * sh, y, (o.cz ?? 0) + pz * off + az * sh, o.len, PIECE_H, 1, ang);
-  }
-  return y + GAP + PIECE_H;
-}
-
-/** A single piece centred at (x, z) with its bottom at `y`. Returns the top of its layer. */
-export function piece(b: Builder, x: number, y: number, z: number, len: number, ang = X, gold = false): number {
-  b.box(gold ? 'jgold' : 'jenga', x, y, z, len, PIECE_H, 1, ang);
-  return y + GAP + PIECE_H;
-}
-
-/**
- * Pieces side by side, starting flush with `from` and adding more toward `to` while they fit.
- * X pieces (running along x) are laid out across z, centred on x = `at`; Z pieces across x, centred
- * on z = `at`. Returns how far the last piece reaches (its outer edge).
- */
-export function fill(b: Builder, y: number, o: { ang: number; from: number; to: number; at: number; len: number; gold?: number[] }): number {
-  const dir = Math.sign(o.to - o.from) || 1;
-  let edge = o.from;
-  for (let k = 0; ; k++) {
-    const c = o.from + dir * (0.5 + k * PITCH);
-    if ((c + dir * 0.5 - o.to) * dir > 0.011) break;
-    const gold = o.gold?.includes(k) ?? false;
-    if (o.ang === X) piece(b, o.at, y, c, o.len, X, gold);
-    else piece(b, c, y, o.at, o.len, Z, gold);
-    edge = c + dir * 0.5;
-  }
-  return edge;
-}
-
-/** Full-width span of n pieces side by side. */
-export const span = (n: number) => n + (n - 1) * (PITCH - 1);
-
-export function crown(b: Builder, x: number, y: number, z: number, s = 1): number {
-  return b.box('crown', x, y, z, s, s, s);
-}
-
 /** The tower's footprint and height, from its built blocks. */
 export function towerBounds(spec: LevelSpec) {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, top = 0;
@@ -107,29 +39,41 @@ export function towerBounds(spec: LevelSpec) {
   return { minX, maxX, minZ, maxZ, top };
 }
 
+/** How far from the middle of the picture (0) to its edge (1) a tower may reach. */
+const ROOM = { side: 0.94, up: 0.86, down: 0.94 };
+
 /** A 3/4 camera that fits the whole tower on screen, plus how far players may move it. */
-export function frameTower(spec: LevelSpec, yawDeg = 35.6): { cam: CamSpec; limits: CamLimits } {
+export function frameTower(spec: LevelSpec, yawDeg = 35.6, room = ROOM): { cam: CamSpec; limits: CamLimits } {
   const b = towerBounds(spec);
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   const wide = Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
   const H = b.top;
-  const D = Math.max(1.95 * H, 1.3 * wide, 17);
   const lookY = H * 0.5;
   const yaw = (yawDeg * Math.PI) / 180, pitch = (14.5 * Math.PI) / 180;
-  const cam: CamSpec = {
-    pos: [cx + D * Math.cos(pitch) * Math.sin(yaw), lookY + D * Math.sin(pitch), cz + D * Math.cos(pitch) * Math.cos(yaw)],
-    look: [cx, lookY, cz],
-  };
+  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+  let D = Math.max(1.95 * H, 1.3 * wide, 17);
+  // Step back further if a block near the camera would still stick out of a 16:9 picture (deep,
+  // low structures come much closer to the camera than their middle does).
+  const tall = Math.tan((CAM_FOV * Math.PI) / 360), broad = (tall * 16) / 9;
+  for (const k of spec.blocks) {
+    const c = Math.cos(k.rotY), s = Math.sin(k.rotY);
+    for (const [a, h, e] of CORNERS) {
+      const lx = a * k.sx, lz = e * k.sz;
+      const x = k.x + lx * c + lz * s - cx, y = k.y + h * k.sy - lookY, z = k.z - lx * s + lz * c - cz;
+      const near = x * cp * sy + y * sp + z * cp * cy; // toward the camera
+      const up = y * cp - sp * (x * sy + z * cy), side = x * cy - z * sy;
+      D = Math.max(D, near + Math.max(up / room.up, -up / room.down) / tall, near + Math.abs(side) / (room.side * broad));
+    }
+  }
+  const cam: CamSpec = { pos: [cx + D * cp * sy, lookY + D * sp, cz + D * cp * cy], look: [cx, lookY, cz] };
   // zoomed all the way in, the camera sits about 10.5 units from the tower wherever the tower is
   return { cam, limits: { liftMin: -H * 0.46, liftMax: H * 0.46, zoomMin: Math.min(0.6, 10.5 / D), zoomMax: 1.2 } };
 }
+const CORNERS = [-0.5, 0.5].flatMap((a) => [-0.5, 0.5].flatMap((h) => [-0.5, 0.5].map((e) => [a, h, e])));
 
 // ---------------------------------------------------------------------------------------------
 
 const CLASSIC_LAYERS = 14;
-const alt = (i: number) => (i % 2 ? Z : X);
-/** height of one layer */
-const H = GAP + PIECE_H;
 
 /**
  * The towers, in order: each one a step more complicated than the last. Tuned with
@@ -350,7 +294,7 @@ export const TOWERS: TowerDef[] = [
       for (let i = 0; i < J; i++) {
         layer(b, y, { n: 3, len: 3, ang: alt(i) });
         for (const s of [-1, 1]) layer(b, y, { n: 3, len: 3, ang: alt(i), cx: s * (base - i * lean), gold: i === 3 && s > 0 ? [0] : [] });
-        y += GAP + PIECE_H;
+        y += H;
       }
       // tie course: long pieces through the spire and both buttress tops
       y = layer(b, y, { n: 3, len: 2 * (top + 1.5), ang: X });
@@ -426,10 +370,10 @@ export const TOWERS: TowerDef[] = [
             // perched on the far end
             layer(b, y, { n: 3, len: 3, ang: Z, cx: s * P });
             const tip = fill(b, y, { ang: Z, from: s * (P + 1.54), to: s * (P - 1.4 + REACH), at: 0, len: 3 });
-            crown(b, tip - s * 0.5, y + GAP + PIECE_H, 0, 0.7);
+            crown(b, tip - s * 0.5, y + H, 0, 0.7);
           } else layer(b, y, { n: 3, len: 3, ang: alt(i), cx: s * P });
         }
-        y += GAP + PIECE_H;
+        y += H;
       }
       // corbels: every layer reaches a little further in than the one below
       const step = 2.2 / 6;
@@ -439,7 +383,7 @@ export const TOWERS: TowerDef[] = [
           if (i % 2 === 0) layer(b, y, { n: 3, len: xo - xi, ang: X, cx: (s * (xo + xi)) / 2 });
           else fill(b, y, { ang: Z, from: s * xi, to: s * xo, at: 0, len: 3 });
         }
-        y += GAP + PIECE_H;
+        y += H;
       }
       // the keystone course: long pieces right across both pillars
       y = layer(b, y, { n: 3, len: 2 * xo, ang: X, gold: [1] });
@@ -475,7 +419,7 @@ export const TOWERS: TowerDef[] = [
       const xs = [-3, 0, 3];
       const tops = [y, y, y];
       for (let k = 0; k < 12; k++) {
-        const ly = y + k * (GAP + PIECE_H);
+        const ly = y + k * H;
         if (k === 3 || k === 7) {
           const t = layer(b, ly, { n: 2, len: 2 * 3 + span(2), ang: X, gold: k === 3 ? [0] : [] });
           tops[0] = tops[1] = tops[2] = t;
@@ -498,7 +442,6 @@ export const TOWERS: TowerDef[] = [
     yaw: 10,
     build(b) {
       const P = 4.3, xo = P + 1.5, xin = P - 1.5;
-      const H = GAP + PIECE_H;
       b.plinth(-P, 0, 3.8, 3.8, 1);
       b.plinth(P, 0, 3.8, 3.8, 1);
       // storeys (layer numbers): lower corbel arch 6-11, lintel 12, upper storey 13-16,
@@ -804,12 +747,30 @@ export const TOWERS: TowerDef[] = [
       T.forEach((t, ti) => t.crown && crown(b, t.x, tops[ti], t.z, 0.8));
     },
   },
+  ...WONDERS,
 ];
 
 export const TOWER = TOWERS[0];
 
 /** How many towers are built in (custom ones from tower files come after these). */
 export const BUILTIN_TOWERS = TOWERS.length;
+
+/** The towers come in sets, which is how the tower picker lists them. */
+export interface TowerSet {
+  name: string;
+  /** index of its first tower */
+  from: number;
+  count: number;
+}
+export function towerSets(): TowerSet[] {
+  const first = BUILTIN_TOWERS - WONDERS.length;
+  const sets = [
+    { name: 'The Classics', from: 0, count: first },
+    { name: 'The Wonders', from: first, count: WONDERS.length },
+  ];
+  if (TOWERS.length > BUILTIN_TOWERS) sets.push({ name: 'Imported', from: BUILTIN_TOWERS, count: TOWERS.length - BUILTIN_TOWERS });
+  return sets;
+}
 
 /** Add a tower loaded from a tower file (replacing a custom tower with the same id). Returns its index. */
 export function addTower(def: TowerDef): number {
@@ -824,4 +785,3 @@ export function addTower(def: TowerDef): number {
 export function removeCustomTowers() {
   TOWERS.length = BUILTIN_TOWERS;
 }
-export const isCustomTower = (i: number) => i >= BUILTIN_TOWERS;

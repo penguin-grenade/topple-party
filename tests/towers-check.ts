@@ -1,7 +1,9 @@
 // Headless Tower Pull tower lab.
 //
-//   tsx tests/towers-check.ts [all | tower ids or numbers | tower .json files...] [--survey] [--sample N] [--games N] [--careful N] [--seed S]
+//   tsx tests/towers-check.ts [all | tower ids or numbers | tower .json files...] [--survey] [--sample N] [--games N] [--careful N] [--seed S] [--jobs N]
 //   (env: HZ=contact stiffness, SUB=physics substeps, WHY=1 to explain every trap)
+//
+// Several towers are checked side by side, one process each: as many as there are cores, or --jobs N.
 //
 // For each tower:
 //   * idle:    settle it like the game does, then keep every piece awake for 20 s. It must not creep
@@ -23,7 +25,9 @@ import { PullRun, movement, towerCenter, type PullOptions, type PullResult } fro
 import type { BlockType } from '../src/tv/sim/blocks';
 import { VARIANTS } from './tower-variants';
 import { parseTowerJson, checkTowerJson, towerFromJson } from '../src/tv/sim/towerFile';
+import { fork } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 
 const HZ = Number(process.env.HZ ?? TOWER_CONTACT_HZ);
 const args = process.argv.slice(2);
@@ -32,7 +36,7 @@ const num = (n: string, d: number) => {
   const i = args.indexOf(n);
   return i >= 0 ? Number(args[i + 1]) : d;
 };
-const VALUED = ['--games', '--careful', '--seed', '--sample'];
+const VALUED = ['--games', '--careful', '--seed', '--sample', '--jobs'];
 const ids = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUED.includes(args[i - 1])));
 // tower files (paths ending in .json) are checked structurally, then run like any other tower
 const fileTowers: TowerDef[] = ids
@@ -144,7 +148,7 @@ function idle(def: TowerDef, spec: LevelSpec) {
   // then keep everything awake for 20 s (as if a long turn kept the tower stirred up): nothing may
   // fall and nothing may creep
   const snapshot = snap(sim);
-  const poses = snapshotOf(sim.blocks());
+  const poses = snapshotOf(sim);
   let fell: Entity | null = null;
   let fellAt = 0;
   for (let i = 0; i < 20 * 60; i++) {
@@ -248,7 +252,32 @@ function game(def: TowerDef, spec: LevelSpec, careful: number, maxTurns = 120) {
   return { turns, spills, reason: 'max turns' };
 }
 
+/** Check each tower in a process of its own, `jobs` at a time, and print the reports in tower order. */
+async function sideBySide(defs: TowerDef[], jobs: number) {
+  const flags = args.filter((a, i) => a !== '--jobs' && args[i - 1] !== '--jobs' && (a.startsWith('--') || VALUED.includes(args[i - 1])));
+  const reports: string[] = [];
+  let printed = 0;
+  // the biggest ones first, so that the last to finish isn't also the slowest
+  const size = new Map(defs.map((d) => [d, buildLevel(d, 1).blocks.length]));
+  const queue = [...defs].sort((a, b) => size.get(b)! - size.get(a)!);
+  const worker = async () => {
+    for (let def = queue.shift(); def; def = queue.shift()) {
+      const child = fork(process.argv[1], [def.id, ...flags, '--jobs', '1'], { silent: true });
+      let text = '';
+      child.stdout!.on('data', (d) => (text += d));
+      child.stderr!.on('data', (d) => (text += d));
+      const code = await new Promise((done) => child.on('close', done));
+      if (code !== 0) process.exitCode = 1;
+      reports[defs.indexOf(def)] = text;
+      while (reports[printed] !== undefined) process.stdout.write(reports[printed++]);
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, worker));
+}
+
 async function main() {
+  const jobs = Math.min(num('--jobs', os.availableParallelism()), pickTowers.length);
+  if (jobs > 1 && !fileTowers.length) return sideBySide(pickTowers, jobs);
   await initPhysics();
   const doSurvey = flag('--survey');
   const nGames = num('--games', 0);
@@ -259,12 +288,12 @@ async function main() {
     const id = idle(def, spec);
     const stacking = stackingProblems(spec);
     const ok = !id.fell && id.drift < 0.1 && id.settleDrift < 0.02 * id.topY && !stacking.length;
-    for (const m of stacking) console.log(`  STACKING: ${m}`);
     if (!ok) fail++;
     console.log(
       `\n#${ALL.indexOf(def) + 1} ${def.name} [${def.id}] pieces=${id.n} crowns=${id.crowns} top=${id.topY.toFixed(1)} ` +
         `settle=${id.settleDrift.toFixed(3)} creep=${id.drift.toFixed(3)} ${id.fell ? 'FELL ' + id.fell : ''} still-moving=${id.moving.toFixed(2)} ${id.ms.toFixed(2)}ms/frame ${ok ? 'OK' : 'UNSTABLE'}`,
     );
+    for (const m of stacking) console.log(`  STACKING: ${m}`);
     if (!ok) continue;
     if (doSurvey) {
       const sv = survey(def, spec, num('--sample', 0));

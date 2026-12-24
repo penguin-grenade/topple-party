@@ -40,10 +40,9 @@ export interface PadView {
   cooldown?: number;
   /** show the camera pad (Tower Pull: move the view around the tower) */
   camera?: boolean;
-  /** Tower Pull lobby: the first tower (1-based), its name, and how many towers there are */
+  /** Tower Pull, for the host in the lobby: the first tower (1-based) and every tower's name, set by set */
   tower?: number;
-  towerName?: string;
-  towerCount?: number;
+  towers?: { set: string; names: string[] }[];
   /** how many of the towers were imported from tower files at runtime */
   towersImported?: number;
 }

@@ -287,6 +287,26 @@ function draw(type: BlockType): HTMLCanvasElement {
   return c;
 }
 
+/** Pale, nearly white wood: painted pieces multiply this by their own colour, so the grain shows through. */
+function drawPaint(): HTMLCanvasElement {
+  const [c, g] = canvas();
+  grain(g, '#fbf7f0', '#8f8576', 3, 20);
+  border(g, '#d9d0c2', 8);
+  return c;
+}
+
+let paint: THREE.Material | null = null;
+/** The material for painted tower pieces; each instance brings its own colour. */
+export function paintMaterial(maxAniso = 4): THREE.Material {
+  if (!paint) {
+    const tex = new THREE.CanvasTexture(drawPaint());
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAniso;
+    paint = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62 });
+  }
+  return paint;
+}
+
 const cache = new Map<BlockType, THREE.Material>();
 
 export function blockMaterial(type: BlockType, maxAniso = 4): THREE.Material {

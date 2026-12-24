@@ -2,12 +2,12 @@ import { NetHost, netConfigFromUrl, netConfigToQuery, type Link, type NetConfig 
 import { MAX_PLAYERS, MODES, PLAYER_COLORS, PROTOCOL_VERSION, cleanName, type C2S, type ModeId, type PadView, type S2C } from '../shared/protocol';
 import { Sfx } from './audio';
 import { Hud, ICON_SOUND_OFF, ICON_SOUND_ON, LOBBY_FOCUS, type ChipInfo, type LobbyFocus, type TowerPick } from './hud';
-import { TOWERS, isCustomTower } from './sim/towers';
+import { TOWERS, towerSets } from './sim/towers';
 import { importTowerText, clearImported, importedCount } from './towerLoader';
 import { towerSilhouette } from './towerPreview';
 
 const MAX_ROUNDS = 10;
-import { BestShotMode, BlastMode, Mode, PracticeMode, PullMode } from './modes';
+import { BestShotMode, BlastMode, Mode, PracticeMode, PullMode, towerFor } from './modes';
 import { Renderer } from './render/renderer';
 import type { LevelSpec } from './sim/levels';
 import { Sim, type SimEvent, type SimOptions, type V3 } from './sim/sim';
@@ -217,9 +217,13 @@ export class Game {
       case 'tower-':
       case 'tower+':
         if (this.phase !== 'lobby') return;
-        this.towerStart = clamp(this.towerStart + (act === 'tower+' ? 1 : -1), 0, TOWERS.length - 1);
+        this.stepTower(act === 'tower+' ? 1 : -1);
         this.lobbyFocus = 'tower';
-        this.sfx.blip(act === 'tower+');
+        break;
+      case 'towerSet':
+        if (this.phase !== 'lobby') return;
+        this.nextTowerSet();
+        this.lobbyFocus = 'tower';
         break;
       case 'start':
         if (this.phase === 'lobby') this.startGame();
@@ -333,15 +337,30 @@ export class Game {
     this.pushViews();
   }
 
-  /** What the lobby's tower picker shows: the first tower and the towers this game will climb through. */
+  /** What the lobby's tower picker shows: the first tower and the ones this game will climb on to. */
   private towerPick(): TowerPick {
-    const first = this.towerStart + 1;
-    const last = Math.min(TOWERS.length, first + this.rounds - 1);
-    const extra = first + this.rounds - 1 - last;
-    let plan = this.rounds === 1 ? 'Just this tower' : first === last ? `Plays tower ${first}` : `Plays towers ${first}–${last}`;
-    if (isCustomTower(this.towerStart)) plan += ' · from a tower file';
-    if (extra > 0) plan += `, then ${TOWERS[TOWERS.length - 1].name} ${extra === 1 ? 'again' : `${extra} more times`}`;
-    return { n: first, count: TOWERS.length, name: TOWERS[this.towerStart].name, plan, svg: towerSilhouette(this.towerStart) };
+    const set = towerSets().find((s) => this.towerStart < s.from + s.count)!;
+    const then = Array.from({ length: this.rounds - 1 }, (_, i) => towerFor(this.towerStart, i + 1).name);
+    const more = then.length - 2;
+    return {
+      set: set.name,
+      n: this.towerStart - set.from + 1,
+      count: set.count,
+      name: TOWERS[this.towerStart].name,
+      plan: !then.length ? 'Just this tower' : more > 0 ? `Then ${then[0]}, ${then[1]} and ${more} more` : `Then ${then.join(' and ')}`,
+      svg: towerSilhouette(this.towerStart),
+    };
+  }
+  /** Step through the towers, round and round. */
+  private stepTower(d: 1 | -1) {
+    this.towerStart = (this.towerStart + d + TOWERS.length) % TOWERS.length;
+    this.sfx.blip(d > 0);
+  }
+  /** Jump to the first tower of the next set. */
+  private nextTowerSet() {
+    const next = towerSets().find((s) => s.from > this.towerStart);
+    this.towerStart = next?.from ?? 0;
+    this.sfx.blip(true);
   }
 
   startGame() {
@@ -783,7 +802,7 @@ export class Game {
     this.hud.renderPlayers(this.chips(), this.phase === 'lobby');
     if (this.phase === 'playing') {
       const h = this.mode.hud();
-      this.hud.setHud(true, h.left, h.center, h.sub ?? '', !!h.showJoin);
+      this.hud.setHud(true, h.left, h.center, h.sub ?? '', !!h.showJoin, !!h.aside);
       this.hud.setTimerUrgent(!!h.urgent);
     }
     this.uiTimer -= dt;
@@ -849,6 +868,11 @@ export class Game {
   private sendViews() {
     const h = this.host();
     const ranks = this.phase === 'results' ? this.lastRanks : null;
+    const picker = this.phase === 'lobby' && this.selMode === 'pull' && {
+      tower: this.towerStart + 1,
+      towers: towerSets().map((s) => ({ set: s.name, names: TOWERS.slice(s.from, s.from + s.count).map((t) => t.name) })),
+      towersImported: importedCount(),
+    };
     for (const p of this.players) {
       if (!p.link) continue;
       let part;
@@ -868,10 +892,7 @@ export class Game {
         host: p === h,
         mode: this.selMode,
         rounds: this.rounds,
-        tower: this.towerStart + 1,
-        towerName: TOWERS[this.towerStart].name,
-        towerCount: TOWERS.length,
-        towersImported: importedCount(),
+        ...(p === h && picker),
         score: p.score,
         rank: ranks?.get(p.id),
         cooldown: this.mode.cooldown(p),
@@ -940,8 +961,7 @@ export class Game {
         this.sfx.blip(right);
         this.pushViews();
       } else if (this.lobbyFocus === 'tower' && (left || right)) {
-        this.towerStart = clamp(this.towerStart + (right ? 1 : -1), 0, TOWERS.length - 1);
-        this.sfx.blip(right);
+        this.stepTower(right ? 1 : -1);
         this.pushViews();
       } else if ((left || right) && this.lobbyFocus.startsWith('mode')) {
         const j = clamp(Number(this.lobbyFocus.slice(4)) + (right ? 1 : -1), 0, 2);
@@ -955,6 +975,9 @@ export class Game {
           this.selMode = MODES[Number(this.lobbyFocus.slice(4))].id;
           this.lobbyFocus = 'start';
           this.sfx.blip(true);
+          this.pushViews();
+        } else if (this.lobbyFocus === 'tower') {
+          this.nextTowerSet();
           this.pushViews();
         } else if (this.lobbyFocus === 'start') this.startGame();
       }

@@ -1,7 +1,7 @@
 // Headless game physics: blocks, balls, explosions, scoring attribution, and the Tower Pull grab.
 // No three.js in here, so it can run (and be tuned) in Node.
 
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { BLOCK_TYPES, type BlockType } from './blocks';
 import type { LevelSpec, PlinthSpec } from './levels';
 
@@ -30,6 +30,8 @@ export interface Entity {
   home: V3;
   rotY: number;
   baseY: number;
+  /** paint colour of a painted tower piece */
+  color?: string;
   owner: number;
   ownerT: number;
   scored: boolean;
@@ -78,10 +80,26 @@ export interface SimOptions {
   contactHz?: number;
 }
 
-let RAPIER_READY: Promise<void> | null = null;
-export function initPhysics(): Promise<void> {
-  if (!RAPIER_READY) RAPIER_READY = RAPIER.init();
-  return RAPIER_READY;
+/** The physics engine, once initPhysics() has loaded it. */
+let rapier: typeof RAPIER;
+let ready: Promise<void> | null = null;
+
+/** A tiny module that only validates where WebAssembly SIMD works (Chrome 91+, Safari 16.4+, Firefox 89+). */
+const SIMD_PROBE = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11];
+export const hasSimd = () => typeof WebAssembly === 'object' && WebAssembly.validate(new Uint8Array(SIMD_PROBE));
+
+/**
+ * Load the physics engine. Two builds of the same version share one API: the SIMD one steps a big
+ * tower in less than half the time, which is what keeps the huge ones playable on a TV's processor;
+ * the plain one runs on browsers too old for it. Only the build that's needed is downloaded.
+ */
+export function initPhysics(simd = hasSimd()): Promise<void> {
+  ready ??= (async () => {
+    const build = simd ? await import('@dimforge/rapier3d-simd-compat') : await import('@dimforge/rapier3d-compat');
+    rapier = build.default as unknown as typeof RAPIER;
+    await rapier.init();
+  })();
+  return ready;
 }
 
 export class Sim {
@@ -114,10 +132,10 @@ export class Sim {
   }
 
   private makeWorld() {
-    this.world = new RAPIER.World(v3(0, -GRAVITY, 0));
+    this.world = new rapier.World(v3(0, -GRAVITY, 0));
     this.world.numSolverIterations = 8;
     this.world.timestep = DT;
-    this.eq = new RAPIER.EventQueue(true);
+    this.eq = new rapier.EventQueue(true);
   }
 
   // ---------------------------------------------------------------- level
@@ -128,14 +146,14 @@ export class Sim {
     this.world.timestep = DT / this.opts.substeps;
     if (this.opts.contactHz) this.world.integrationParameters.contact_natural_frequency = this.opts.contactHz;
     // floating island
-    const island = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.6, 0));
-    this.world.createCollider(RAPIER.ColliderDesc.cylinder(0.6, ISLAND_R).setFriction(0.9).setRestitution(0.05), island);
+    const island = this.world.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(0, -0.6, 0));
+    this.world.createCollider(rapier.ColliderDesc.cylinder(0.6, ISLAND_R).setFriction(0.9).setRestitution(0.05), island);
     this.plinths = spec.plinths;
     for (const p of spec.plinths) {
-      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x, p.h / 2, p.z).setRotation(quatY(p.rotY)));
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(p.w / 2, p.h / 2, p.d / 2).setFriction(0.8).setRestitution(0.02), body);
+      const body = this.world.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(p.x, p.h / 2, p.z).setRotation(quatY(p.rotY)));
+      this.world.createCollider(rapier.ColliderDesc.cuboid(p.w / 2, p.h / 2, p.d / 2).setFriction(0.8).setRestitution(0.02), body);
     }
-    for (const b of spec.blocks) this.addBlock(b.type, v3(b.x, b.y, b.z), v3(b.sx, b.sy, b.sz), b.rotY, b.baseY);
+    for (const b of spec.blocks) this.addBlock(b.type, v3(b.x, b.y, b.z), v3(b.sx, b.sy, b.sz), b.rotY, b.baseY, b.color);
   }
 
   clear() {
@@ -153,10 +171,10 @@ export class Sim {
     this.time = 0;
   }
 
-  addBlock(type: BlockType, pos: V3, size: V3, rotY = 0, baseY = 0): Entity {
+  addBlock(type: BlockType, pos: V3, size: V3, rotY = 0, baseY = 0, color?: string): Entity {
     const def = BLOCK_TYPES[type];
     const body = this.world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
+      rapier.RigidBodyDesc.dynamic()
         .setTranslation(pos.x, pos.y, pos.z)
         .setRotation(quatY(rotY))
         .setLinearDamping(0.05)
@@ -164,11 +182,11 @@ export class Sim {
         .setSleeping(true),
     );
     const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
+      rapier.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
         .setDensity(def.density)
         .setFriction(def.friction)
         .setRestitution(def.restitution)
-        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+        .setActiveEvents(rapier.ActiveEvents.COLLISION_EVENTS),
       body,
     );
     const ent: Entity = {
@@ -181,6 +199,7 @@ export class Sim {
       home: { ...pos },
       rotY,
       baseY,
+      color,
       owner: -1,
       ownerT: -99,
       scored: false,
@@ -213,7 +232,7 @@ export class Sim {
     const theta = disc >= 0 ? Math.atan((v2 - Math.sqrt(disc)) / (g * d)) : Math.PI / 4;
     const vel = v3((dx / d) * speed * Math.cos(theta), speed * Math.sin(theta), (dz / d) * speed * Math.cos(theta));
     const body = this.world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
+      rapier.RigidBodyDesc.dynamic()
         .setTranslation(from.x, from.y, from.z)
         .setLinvel(vel.x, vel.y, vel.z)
         .setAngvel(v3(-vel.z * 0.5, 0, vel.x * 0.5))
@@ -223,7 +242,7 @@ export class Sim {
         .setAngularDamping(0.4),
     );
     const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.ball(BALL_R).setDensity(12).setFriction(0.5).setRestitution(0.3).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+      rapier.ColliderDesc.ball(BALL_R).setDensity(12).setFriction(0.5).setRestitution(0.3).setActiveEvents(rapier.ActiveEvents.COLLISION_EVENTS),
       body,
     );
     const ent: Entity = {
@@ -258,7 +277,7 @@ export class Sim {
 
   /** First thing (block, stand, island) hit by a ray. Balls are ignored. */
   raycast(origin: V3, dir: V3, maxDist = 200): { point: V3; normal: V3; ent: Entity | null } | null {
-    const ray = new RAPIER.Ray(origin, dir);
+    const ray = new rapier.Ray(origin, dir);
     const hit = this.world.castRayAndGetNormal(ray, maxDist, true, undefined, undefined, undefined, undefined, (c) => this.byCollider.get(c.handle)?.kind !== 'ball');
     if (!hit) return null;
     const t = hit.timeOfImpact;
@@ -514,6 +533,16 @@ export class Sim {
       }
       frontier = next;
     }
+  }
+
+  /** The blocks that `e` rests on (not the stand): whatever touches it from below. */
+  under(e: Entity): Entity[] {
+    const out: Entity[] = [], y = pos(e).y;
+    this.world.contactPairsWith(e.collider, (c) => {
+      const b = this.byCollider.get(c.handle);
+      if (b?.kind === 'block' && y - pos(b).y > 0.2) out.push(b);
+    });
+    return out;
   }
 
   /**

@@ -39,11 +39,12 @@ export const LOBBY_FOCUS: LobbyFocus[] = ['mode0', 'mode1', 'mode2', 'rounds', '
 
 /** Tower Pull's tower picker, as the lobby shows it. */
 export interface TowerPick {
-  /** 1-based number of the first tower */
+  /** the set the first tower is in, and its number (from 1) in that set */
+  set: string;
   n: number;
   count: number;
   name: string;
-  /** what the game will play, e.g. "Towers 3–5" */
+  /** what the game goes on to, e.g. "Then Ziggurat and Lighthouse" */
   plan: string;
   svg: string;
 }
@@ -90,7 +91,7 @@ export class Hud {
     const tr = $('towerRow');
     tr.classList.toggle('hidden', !tower);
     if (tower) {
-      const html = `<span class="arrow" data-act="tower-">◀</span>${tower.svg}<div class="tTxt">Start at tower <b>${tower.n}</b> of ${tower.count}<div class="tName">${esc(tower.name)}</div><small>${esc(tower.plan)}</small></div><span class="arrow" data-act="tower+">▶</span>`;
+      const html = `<span class="arrow" data-act="tower-">◀</span>${tower.svg}<div class="tTxt" data-act="towerSet"><div class="tSet"><span>${esc(tower.set)} <b>${tower.n}</b> of ${tower.count}</span><small>OK: next set</small></div><div class="tName">${esc(tower.name)}</div><small>${esc(tower.plan)}</small></div><span class="arrow" data-act="tower+">▶</span>`;
       if (tr.innerHTML !== html) tr.innerHTML = html;
       tr.classList.toggle('focus', focus === 'tower');
     }
@@ -138,7 +139,7 @@ export class Hud {
     chip.classList.add('bump');
   }
 
-  setHud(on: boolean, left = '', center = '', centerSub = '', showJoin = false) {
+  setHud(on: boolean, left = '', center = '', centerSub = '', showJoin = false, aside = false) {
     $('hud').classList.toggle('hidden', !on);
     $('hudLeft').innerHTML = left;
     const c = $('hudCenter');
@@ -147,6 +148,7 @@ export class Hud {
       c.innerHTML = html;
       c.dataset.html = html;
     }
+    c.classList.toggle('aside', aside);
     $('miniJoin').classList.toggle('hidden', !showJoin);
   }
 
@@ -154,9 +156,14 @@ export class Hud {
     $('hudCenter').classList.toggle('urgent', on);
   }
 
-  /** `big` and `small` are HTML: escape anything that isn't ours (tower names, for one). */
-  banner(big: string, small = '', color = '#ffffff', ms = 2200) {
+  /**
+   * `big` and `small` are HTML: escape anything that isn't ours (tower names, for one).
+   * 'high' and 'low' keep clear of the middle, where Tower Pull's tower stands.
+   */
+  banner(big: string, small = '', color = '#ffffff', ms = 2200, at: 'middle' | 'high' | 'low' = 'middle') {
     const b = $('banner');
+    b.classList.toggle('high', at === 'high');
+    b.classList.toggle('low', at === 'low');
     b.innerHTML = `<div class="bBig" style="--c:${color}">${big}</div>${small ? `<div class="bSmall">${small}</div>` : ''}`;
     b.classList.remove('show');
     void b.offsetWidth;
