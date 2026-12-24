@@ -37,6 +37,8 @@ export interface Player {
 const now = () => performance.now() / 1000;
 /** seconds to wait for someone to come back before ending a game nobody is in */
 const EMPTY_GRACE = 10;
+/** A whole number from a phone's message, or null if it sent something else. */
+const int = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 export class Game {
@@ -76,6 +78,7 @@ export class Game {
     this.renderer = new Renderer(canvas);
     this.netCfg = netConfigFromUrl();
     this.net = new NetHost(this.netCfg);
+    if (this.renderer.lowQuality) document.body.classList.add('lowGfx');
     this.mode = new PracticeMode(this);
     const saved = (() => {
       try {
@@ -85,7 +88,7 @@ export class Game {
       }
     })();
     if (MODES.some((m) => m.id === saved.mode)) this.selMode = saved.mode;
-    if (saved.rounds) this.rounds = clamp(saved.rounds, 1, MAX_ROUNDS);
+    if (Number.isFinite(saved.rounds)) this.rounds = clamp(saved.rounds, 1, MAX_ROUNDS);
     if (Number.isFinite(saved.tower)) this.towerStart = clamp(saved.tower, 0, TOWERS.length - 1);
   }
 
@@ -118,15 +121,23 @@ export class Game {
   }
 
   begin() {
+    let lastError = '';
     const loop = (t: number) => {
-      this.frame(t);
       requestAnimationFrame(loop);
+      // one bad frame must not freeze the TV for good
+      try {
+        this.frame(t);
+      } catch (e) {
+        if (String(e) !== lastError) console.error(e);
+        lastError = String(e);
+      }
     };
     requestAnimationFrame(loop);
     window.addEventListener('keydown', (e) => this.onKey(e));
     this.setupMouse();
     this.setupPointerUi();
     (window as any).__tvBack = () => this.back();
+    document.addEventListener('visibilitychange', () => this.onVisibility(document.visibilityState === 'hidden'));
     if (!Game.inApp) {
       // TV browsers map the remote's Back button to browser-back. Keep one history entry of our own
       // so Back pauses/closes menus instead of leaving the game.
@@ -137,6 +148,18 @@ export class Game {
         else history.back();
       });
     }
+  }
+
+  /** Home button, another app, TV going to sleep: go quiet and hold the game until someone's back. */
+  private onVisibility(hidden: boolean) {
+    this.sfx.setBackground(hidden);
+    if (hidden) {
+      // (in ?local testing the phones are other tabs of this browser, so the TV is hidden all the time)
+      if (this.netCfg.transport !== 'local') this.pause();
+      return;
+    }
+    // pings weren't being counted while we were away; give the phones a fresh chance to check in
+    for (const p of this.players) if (p.connected && !p.local) p.lastSeen = now();
   }
 
   static readonly inApp = /TopplePartyTV/.test(navigator.userAgent);
@@ -214,8 +237,7 @@ export class Game {
         this.pause();
         return;
       case 'sound':
-        this.sfx.setMuted(!this.sfx.muted);
-        this.refreshTools();
+        this.toggleSound();
         return;
       case 'fullscreen':
         this.toggleFullscreen();
@@ -223,6 +245,12 @@ export class Game {
     }
     this.uiTimer = 0;
     this.pushViews();
+  }
+
+  private toggleSound() {
+    this.sfx.setMuted(!this.sfx.muted);
+    this.refreshTools();
+    if (this.paused) this.hud.showPause(true, this.pauseFocus, this.sfx.muted);
   }
 
   toggleFullscreen() {
@@ -375,7 +403,7 @@ export class Game {
     if (this.phase !== 'playing' || this.paused) return;
     this.paused = true;
     this.pauseFocus = 0;
-    this.hud.showPause(true, 0);
+    this.hud.showPause(true, 0, this.sfx.muted);
     this.pushViews();
   }
   resume() {
@@ -433,7 +461,11 @@ export class Game {
       setTimeout(() => link.close(), 300);
       return null;
     }
-    let p = this.players.find((x) => x.token === m.token) ?? null;
+    if (typeof m.token !== 'string' || !m.token) {
+      link.close();
+      return null;
+    }
+    let p = this.players.find((x) => x.token === m.token && !x.local) ?? null;
     if (p) {
       const old = p.link;
       p.link = link;
@@ -443,7 +475,7 @@ export class Game {
         old.send({ t: 'bye', reason: 'You joined again from another tab or device.' } satisfies S2C);
         setTimeout(() => old.close(), 200);
       }
-      if (p.goneSince) this.hud.toast(`<b style="color:${p.color}">${p.name}</b> is back!`);
+      if (p.goneSince) this.hud.toast('is back!', undefined, p);
       p.goneSince = 0;
       this.mode.onJoin(p);
     } else {
@@ -478,19 +510,23 @@ export class Game {
         goneSince: 0,
       };
       this.players.push(p);
-      this.hud.toast(`<b style="color:${p.color}">${p.name}</b> joined!`);
+      this.hud.toast('joined!', undefined, p);
       this.sfx.join();
       this.mode.onJoin(p);
     }
-    // de-duplicate names
-    const base = cleanName(m.name);
-    let name = base, n = 2;
-    while (this.players.some((x) => x !== p && x.name === name)) name = `${base.slice(0, 11)} ${n++}`;
-    p.name = name;
+    p.name = this.uniqueName(p, m.name);
     p.lastView = '';
     this.send(p, { t: 'welcome', id: p.id, color: p.color, colorName: p.colorName, name: p.name });
     this.pushViews();
     return p;
+  }
+
+  /** A player's cleaned-up name, numbered if someone else already has it. */
+  private uniqueName(p: Player, wanted: unknown): string {
+    const base = cleanName(wanted);
+    let name = base, n = 2;
+    while (this.players.some((x) => x !== p && x.name === name)) name = `${base.slice(0, 11)} ${n++}`;
+    return name;
   }
 
   private dropPlayer(p: Player) {
@@ -498,7 +534,7 @@ export class Game {
     p.connected = false;
     p.link = null;
     p.goneSince = now();
-    this.hud.toast(`<b style="color:${p.color}">${p.name}</b> disconnected`, '#ffb3bd');
+    this.hud.toast('disconnected', '#ffb3bd', p);
     this.mode.onLeave(p);
     this.pushViews();
   }
@@ -532,7 +568,7 @@ export class Game {
         if (!this.paused) this.mode.onCamera(p, clamp(+m.dx || 0, -1, 1), clamp(+m.dy || 0, -3, 3), clamp(+m.dz || 0, -0.5, 0.5));
         break;
       case 'name':
-        p.name = cleanName(m.name);
+        p.name = this.uniqueName(p, m.name);
         this.pushViews();
         break;
       case 'host':
@@ -550,18 +586,22 @@ export class Game {
           this.sfx.blip(true);
         }
         break;
-      case 'rounds':
-        if (this.phase === 'lobby') {
-          this.rounds = clamp(Math.round(m.n), 1, MAX_ROUNDS);
+      case 'rounds': {
+        const n = int(m.n);
+        if (this.phase === 'lobby' && n !== null) {
+          this.rounds = clamp(n, 1, MAX_ROUNDS);
           this.sfx.blip(true);
         }
         break;
-      case 'tower':
-        if (this.phase === 'lobby') {
-          this.towerStart = clamp(Math.round(m.n) - 1, 0, TOWERS.length - 1);
+      }
+      case 'tower': {
+        const n = int(m.n);
+        if (this.phase === 'lobby' && n !== null) {
+          this.towerStart = clamp(n - 1, 0, TOWERS.length - 1);
           this.sfx.blip(true);
         }
         break;
+      }
       case 'tower-json': {
         if (this.phase !== 'lobby') break;
         const r = importTowerText(String(m.json ?? ''), { save: true, from: this.host()?.name });
@@ -853,9 +893,8 @@ export class Game {
     const ok = k === 'Enter' || k === ' ' || e.keyCode === 23;
     const esc = k === 'Escape' || k === 'Backspace' || e.keyCode === 461 || e.keyCode === 10009;
     if (k === 'm' || k === 'M') {
-      this.sfx.setMuted(!this.sfx.muted);
+      this.toggleSound();
       this.hud.toast(this.sfx.muted ? 'Sound off' : 'Sound on');
-      this.refreshTools();
       return;
     }
     if (k === 'f' || k === 'F') {
@@ -876,11 +915,12 @@ export class Game {
 
     if (this.paused) {
       if (up || down) {
-        this.pauseFocus = 1 - this.pauseFocus;
-        this.hud.showPause(true, this.pauseFocus);
+        this.pauseFocus = clamp(this.pauseFocus + (down ? 1 : -1), 0, 2);
+        this.hud.showPause(true, this.pauseFocus, this.sfx.muted);
         this.sfx.blip(up);
       } else if (ok) {
         if (this.pauseFocus === 0) this.resume();
+        else if (this.pauseFocus === 1) this.toggleSound();
         else this.enterLobby();
       } else if (esc) this.resume();
       return;

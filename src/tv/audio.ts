@@ -34,6 +34,12 @@ export class Sfx {
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
+  /** Go silent while the app is in the background. */
+  setBackground(hidden: boolean) {
+    if (!this.ctx) return;
+    (hidden ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
+  }
+
   get ready() {
     return !!this.ctx && this.ctx.state === 'running' && !this.muted;
   }

@@ -1,10 +1,10 @@
 // DOM overlay for the TV: lobby, scores, banners, reticles, results, pause.
 
 import { MODES, type ModeId } from '../shared/protocol';
+import { esc } from '../shared/html';
 import { qrCanvas } from '../shared/qr';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export interface ChipInfo {
   id: number;
@@ -108,6 +108,7 @@ export class Hud {
   renderPlayers(chips: ChipInfo[], lobby: boolean) {
     const el = $('players');
     const slots = lobby ? Math.max(chips.length, Math.min(8, Math.max(4, chips.length + 1))) : chips.length;
+    document.body.classList.toggle('crowded', slots > 5);
     let html = '';
     for (let i = 0; i < slots; i++) {
       const c = chips[i];
@@ -153,6 +154,7 @@ export class Hud {
     $('hudCenter').classList.toggle('urgent', on);
   }
 
+  /** `big` and `small` are HTML: escape anything that isn't ours (tower names, for one). */
   banner(big: string, small = '', color = '#ffffff', ms = 2200) {
     const b = $('banner');
     b.innerHTML = `<div class="bBig" style="--c:${color}">${big}</div>${small ? `<div class="bSmall">${small}</div>` : ''}`;
@@ -236,19 +238,27 @@ export class Hud {
     $('results').classList.add('hidden');
   }
 
-  showPause(on: boolean, focus = 0) {
+  showPause(on: boolean, focus = 0, muted = false) {
     const el = $('pause');
     el.classList.toggle('hidden', !on);
     if (on)
       el.innerHTML = `<div class="pTitle">Paused</div><div class="resBtns col"><div class="btn ${focus === 0 ? 'focus' : ''}" data-act="resume">Resume</div>
-      <div class="btn ${focus === 1 ? 'focus' : ''}" data-act="lobby">Quit to lobby</div></div>`;
+      <div class="btn ${focus === 1 ? 'focus' : ''}" data-act="sound">Sound: ${muted ? 'off' : 'on'}</div>
+      <div class="btn ${focus === 2 ? 'focus' : ''}" data-act="lobby">Quit to lobby</div></div>`;
   }
 
-  toast(text: string, color = '#ffffff') {
+  /** A short plain-text message. With `who`, it starts with that player's name in their color. */
+  toast(text: string, color = '#ffffff', who?: { name: string; color: string }) {
     const t = document.createElement('div');
     t.className = 'toast';
     t.style.setProperty('--c', color);
-    t.innerHTML = text;
+    if (who) {
+      const b = document.createElement('b');
+      b.style.color = who.color;
+      b.textContent = who.name;
+      t.append(b, ' ');
+    }
+    t.append(text);
     $('toasts').appendChild(t);
     setTimeout(() => t.classList.add('out'), 2600);
     setTimeout(() => t.remove(), 3200);

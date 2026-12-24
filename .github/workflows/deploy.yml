@@ -23,11 +23,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
-      - name: Build the game (TV page + phone controller)
+      - name: Build and test the game (TV page + phone controller)
         run: |
-          npm install
+          npm ci
           npm run build
+          npm test
 
       - name: Work out this repo's GitHub Pages URL
         id: url
@@ -55,6 +57,7 @@ jobs:
         env:
           TOPPLE_KEYSTORE_BASE64: ${{ secrets.TOPPLE_KEYSTORE_BASE64 }}
           TOPPLE_KEYSTORE_PASSWORD: ${{ secrets.TOPPLE_KEYSTORE_PASSWORD }}
+          TOPPLE_VERSION_CODE: ${{ github.run_number }}
         run: |
           sed -i "s#static final String GAME_URL = \".*\";#static final String GAME_URL = \"${{ steps.url.outputs.url }}\";#" \
             android/app/src/main/java/io/github/penguingrenade/toppleparty/Config.java
@@ -64,13 +67,22 @@ jobs:
           fi
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease bundleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../dist/TopplePartyTV.apk
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/TopplePartyTV.aab"
+          if [ -z "$TOPPLE_KEYSTORE_BASE64" ]; then
+            echo "::warning::Signed with a throwaway debug key. Google Play will refuse it, and TVs can't update from it. Add the TOPPLE_KEYSTORE_* secrets (see README)."
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: TopplePartyTV-apk
           path: dist/TopplePartyTV.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TopplePartyTV-aab-for-google-play
+          path: ${{ runner.temp }}/TopplePartyTV.aab
 
       # Turns on GitHub Pages with the "GitHub Actions" source if it isn't already;
       # deploy-pages fails with a 404 otherwise.

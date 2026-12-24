@@ -105,6 +105,6 @@ export function randomCode(len = 4): string {
   return s;
 }
 
-export function cleanName(n: string): string {
-  return (n || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Player';
+export function cleanName(n: unknown): string {
+  return (typeof n === 'string' ? n : '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Player';
 }

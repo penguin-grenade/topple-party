@@ -22,6 +22,10 @@ async function main() {
     const booms = sim.events.filter((e) => e.e === 'boom').length;
     let maxMove = 0;
     for (const e of sim.blocks()) { const p = pos(e); maxMove = Math.max(maxMove, Math.hypot(p.x - e.home.x, p.y - e.home.y, p.z - e.home.z)); }
+    if (scored || booms || maxMove > 0.15) {
+      console.log(`FAIL ${def.id}: doesn't stand still when untouched`);
+      process.exitCode = 1;
+    }
     // throw test
     sim.events = [];
     const c = spec.blocks.reduce((a, b) => ({ x: a.x + b.x / spec.blocks.length, y: a.y + b.y / spec.blocks.length, z: a.z + b.z / spec.blocks.length }), { x: 0, y: 0, z: 0 });

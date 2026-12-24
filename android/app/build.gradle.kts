@@ -10,7 +10,8 @@ android {
         applicationId = "io.github.penguingrenade.toppleparty"
         minSdk = 21
         targetSdk = 35
-        versionCode = 1
+        // Google Play refuses an update whose code isn't higher than the last one: CI passes its run number
+        versionCode = System.getenv("TOPPLE_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "1.0"
     }
 

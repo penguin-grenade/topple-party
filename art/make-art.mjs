@@ -73,7 +73,8 @@ function bannerSvg() {
 const res = path.join(root, 'android/app/src/main/res');
 const out = [];
 const icon = Buffer.from(iconSvg());
-const dens = { mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 };
+// 80dp: Android TV wants at least 160x160 at xhdpi
+const dens = { mdpi: 80, hdpi: 120, xhdpi: 160, xxhdpi: 240, xxxhdpi: 320 };
 for (const [d, px] of Object.entries(dens)) {
   const f = path.join(res, `mipmap-${d}`, 'ic_launcher.png');
   fs.mkdirSync(path.dirname(f), { recursive: true });

@@ -1,3 +1,4 @@
+import { esc } from '../shared/html';
 import type { PadView } from '../shared/protocol';
 import type { Game, Player } from './game';
 import { BLOCK_TYPES, isPrize, type BlockType } from './sim/blocks';
@@ -214,6 +215,9 @@ export class BlastMode extends Mode {
 }
 
 // =============================================================================== Best Shot (turns)
+/** seconds a player has to throw their three balls */
+const SHOT_TIME = 30;
+
 export class BestShotMode extends Mode {
   private levels: LevelDef[] = [];
   private round = -1;
@@ -291,7 +295,7 @@ export class BestShotMode extends Mode {
         }
         break;
       case 'turn':
-        if (this.balls <= 0 || this.t > 30) {
+        if (this.balls <= 0 || this.t > SHOT_TIME) {
           this.phase = 'settle';
           this.t = 0;
           g.pushViews();
@@ -357,12 +361,13 @@ export class BestShotMode extends Mode {
   hud(): HudPart {
     const def = this.levels[this.round];
     const a = this.active;
+    const left = this.phase === 'turn' ? Math.max(0, Math.ceil(SHOT_TIME - this.t)) : SHOT_TIME;
     const balls = a ? '●'.repeat(Math.max(0, this.balls)) + '○'.repeat(Math.max(0, 3 - this.balls)) : '';
     return {
       left: `<b>Round ${this.round + 1}/${this.levels.length}</b> · ${def?.name ?? ''}`,
       center: a ? `<span style="color:${a.color}">${a.name}</span>` : this.phase === 'roundEnd' ? 'Round over' : '',
-      sub: a ? `${balls} &nbsp; +${this.turnScore}` : '',
-      urgent: false,
+      sub: a ? `${balls} &nbsp; +${this.turnScore}${left <= 10 ? ` &nbsp; ${left} s left` : ''}` : '',
+      urgent: left <= 10,
       showJoin: true,
     };
   }
@@ -433,7 +438,8 @@ export class PullMode extends Mode {
     this.t = 0;
     this.grabbed = null;
     this.rubble.clear();
-    g.hud.banner(`Tower ${this.tower + 1} of ${g.rounds}: ${this.def.name}`, this.def.blurb, '#ffd23f', 3500);
+    this.snapshot.clear(); // the last tower's pieces are gone, which would read as "fallen"
+    g.hud.banner(`Tower ${this.tower + 1} of ${g.rounds}: ${esc(this.def.name)}`, esc(this.def.blurb), '#ffd23f', 3500);
     g.pushViews();
   }
   private nextTurn() {
@@ -749,7 +755,7 @@ export class PullMode extends Mode {
   }
   hud(): HudPart {
     const a = this.active;
-    const left = `<b>Tower ${this.tower + 1}/${this.game.rounds}</b> · ${this.def.name}`;
+    const left = `<b>Tower ${this.tower + 1}/${this.game.rounds}</b> · ${esc(this.def.name)}`;
     if (!a || this.phase === 'build') return { left, center: '' };
     return {
       left,

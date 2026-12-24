@@ -1,3 +1,4 @@
+import '../shared/fonts';
 import { MODES, PROTOCOL_VERSION, cleanName, type C2S, type PadView, type S2C } from '../shared/protocol';
 import { connectToRoom, netConfigFromUrl, type Link } from '../shared/net';
 import { MotionInput } from './motion';
