@@ -15,10 +15,12 @@
     "test:towers": "tsx tests/towers-check.ts all --survey --games 12 --careful 3",
     "towers:export": "tsx scripts/towers.ts export",
     "towers:index": "tsx scripts/towers.ts index",
-    "towers:check": "tsx scripts/towers.ts check"
+    "towers:check": "tsx scripts/towers.ts check",
+    "test": "tsx tests/rules-check.ts && tsx tests/physics-check.ts && tsx tests/tower-file-check.ts && tsx tests/towers-check.ts all"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.20.0",
+    "@fontsource/fredoka": "^5.3.1",
     "peerjs": "^1.5.5",
     "three": "^0.186.0"
   },
@@ -26,8 +28,8 @@
     "@types/three": "^0.186.0",
     "@vitejs/plugin-basic-ssl": "^2.0.0",
     "peer": "^1.0.2",
+    "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vite": "^7.1.0",
-    "tsx": "^4.20.0"
+    "vite": "^7.1.0"
   }
 }

@@ -266,6 +266,7 @@ export class Renderer {
         g.mesh.setMatrixAt(i, tmpM);
         g.mesh.instanceMatrix.needsUpdate = true;
         g.free.push(i);
+        g.settled?.delete(i); // whoever gets this slot next must be drawn, asleep or not
         this.slotOf.delete(e);
         if (--g.live === 0) g.mesh.visible = false;
         if (this.outlineOf === e) this.setOutline(null);

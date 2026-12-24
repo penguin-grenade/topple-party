@@ -6,11 +6,10 @@
 <meta name="theme-color" content="#1b1238" />
 <title>Topple Party</title>
 <link rel="icon" href="/icon.svg" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
 <style>
-  :root { --ink: #fff; --panel: #1b1238d9; --panel2: #2a1c5acc; --gold: #ffd23f; --muted: #cfc6f5; }
+  :root { --ink: #fff; --panel: #1b1238d9; --panel2: #2a1c5acc; --gold: #ffd23f; --muted: #cfc6f5;
+    /* keep text and buttons 5% in from every edge: some TVs still crop the picture (overscan) */
+    --safe-x: 6rem; --safe-y: 3.4rem; }
   html { font-size: calc(100vw / 120); }
   @media (min-aspect-ratio: 16/9) { html { font-size: calc(100vh * 16 / 9 / 120); } }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #8fc3ff; color: var(--ink);
@@ -19,26 +18,28 @@
   #ui { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
   .hidden { display: none !important; }
   .panel { background: var(--panel); border: 0.18rem solid #ffffff22; border-radius: 1.6rem; box-shadow: 0 0.6rem 2rem #0005; backdrop-filter: blur(6px); }
+  /* blurring what's behind a panel means re-blurring it every frame, which TV chips can't afford */
+  .lowGfx .panel { backdrop-filter: none; }
   .outline { text-shadow: 0 0.2rem 0 #1b1238, 0.15rem 0 0 #1b1238, -0.15rem 0 0 #1b1238, 0 -0.15rem 0 #1b1238, 0 0.5rem 1rem #0006; }
 
   /* ---------------- lobby ---------------- */
   #lobby { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-  .logo { position: absolute; left: 3rem; top: 1.8rem; font-weight: 700; font-size: 5.4rem; line-height: .86; transform: rotate(-4deg); transform-origin: left top;
+  .logo { position: absolute; left: var(--safe-x); top: 4.8rem; font-weight: 700; font-size: 5.4rem; line-height: .86; transform: rotate(-4deg); transform-origin: left top;
     color: #fff; text-shadow: 0 0.35rem 0 #1b1238, 0.25rem 0 0 #1b1238, -0.25rem 0 0 #1b1238, 0 -0.25rem 0 #1b1238, 0 0.8rem 1.6rem #0006; letter-spacing: .1rem; }
   .logo span { display: block; color: var(--gold); margin-left: .6rem; }
-  .joinCard { position: absolute; left: 3rem; top: 13.5rem; width: 26rem; padding: 1.4rem; display: flex; flex-direction: column; align-items: center; gap: .9rem; }
+  .joinCard { position: absolute; left: var(--safe-x); top: 16rem; width: 26rem; padding: 1.4rem; display: flex; flex-direction: column; align-items: center; gap: .9rem; }
   #qr { background: #fff; border-radius: 1.2rem; padding: .6rem; line-height: 0; box-shadow: 0 0 0 .4rem var(--gold); }
   #qr canvas { width: 19rem; height: 19rem; image-rendering: pixelated; }
   .scan { font-size: 2.1rem; font-weight: 700; }
   .joinText { text-align: center; color: var(--muted); font-size: 1.15rem; line-height: 1.35; }
   #joinUrl { color: #fff; font-weight: 600; font-size: 1.2rem; word-break: break-all; }
   #roomCode { font-size: 3.6rem; font-weight: 700; letter-spacing: .6rem; color: var(--gold); line-height: 1.1; margin-top: .2rem; padding-left: .6rem; }
-  #netStatus { position: absolute; left: 3rem; bottom: 1.6rem; padding: .5rem 1.1rem; border-radius: 999px; font-size: 1.05rem; background: #0006; }
+  #netStatus { position: absolute; left: var(--safe-x); bottom: var(--safe-y); padding: .5rem 1.1rem; border-radius: 999px; font-size: 1.05rem; background: #0006; }
   #netStatus::before { content: ''; display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .55rem; background: #999; vertical-align: .05rem; }
   #netStatus[data-kind=ok]::before { background: #4ee37a; box-shadow: 0 0 .6rem #4ee37a; }
   #netStatus[data-kind=warn]::before, #netStatus[data-kind=busy]::before { background: #ffd23f; }
   #netStatus[data-kind=err]::before { background: #ff5a6e; }
-  .modePanel { position: absolute; right: 3rem; top: 2.4rem; width: 31rem; padding: 1.4rem; display: flex; flex-direction: column; gap: .9rem; }
+  .modePanel { position: absolute; right: var(--safe-x); top: var(--safe-y); width: 31rem; padding: 1.4rem; display: flex; flex-direction: column; gap: .9rem; }
   .panelTitle { font-size: 1.3rem; color: var(--muted); font-weight: 600; letter-spacing: .08rem; text-transform: uppercase; margin-left: .3rem; }
   #modes { display: flex; flex-direction: column; gap: .7rem; }
   .modeCard { position: relative; padding: .9rem 1.2rem; border-radius: 1.1rem; background: #ffffff12; border: .22rem solid transparent; transition: transform .15s, background .15s; }
@@ -62,14 +63,17 @@
   #hostHint { text-align: center; color: var(--muted); font-size: 1.05rem; line-height: 1.3; }
 
   /* ---------------- player chips ---------------- */
-  #players { position: absolute; left: 50%; bottom: 1.4rem; transform: translateX(-50%); display: flex; gap: .8rem; }
+  #players { position: absolute; left: 50%; bottom: var(--safe-y); transform: translateX(-50%); display: flex; gap: .8rem; max-width: calc(100vw - 2 * var(--safe-x)); }
+  /* a full house needs the whole bottom row, so the other bits move up out of the way */
+  .crowded #netStatus, .crowded #tvTools { bottom: calc(var(--safe-y) + 5.4rem); }
+  .crowded #soundHint { bottom: calc(var(--safe-y) + 9rem); }
   body.in-lobby #players { left: calc(50% + 0rem); }
   .chip { position: relative; display: flex; align-items: center; gap: .6rem; padding: .45rem 1.1rem .45rem .45rem; border-radius: 999px; background: var(--panel);
-    border: .2rem solid color-mix(in srgb, var(--c) 70%, transparent); box-shadow: 0 .4rem 1.2rem #0004; min-width: 8rem; }
+    border: .2rem solid var(--c); border-color: color-mix(in srgb, var(--c) 70%, transparent); box-shadow: 0 .4rem 1.2rem #0004; box-sizing: border-box; flex: 0 1 auto; min-width: 8rem; }
   .chip .dot { position: relative; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--c); display: grid; place-items: center; font-weight: 700; font-size: 1.4rem;
     box-shadow: inset 0 -.25rem 0 #0003; text-shadow: 0 .1rem 0 #0005; flex: none; }
   .chip .crown { position: absolute; top: -1.05rem; left: 50%; transform: translateX(-50%); width: 1.5rem; height: 1.15rem; }
-  .chip .cName { font-weight: 600; font-size: 1.25rem; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .cName { font-weight: 600; font-size: 1.25rem; min-width: 0; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip .cScore { font-weight: 700; font-size: 1.5rem; margin-left: .2rem; color: var(--gold); min-width: 2rem; text-align: right; }
   .chip .cDelta { position: absolute; right: -.4rem; top: -1.3rem; font-weight: 700; font-size: 1.2rem; background: #33c46a; padding: .05rem .55rem; border-radius: 999px; animation: pop .3s; }
   .chip .cDelta.neg { background: #ff5a6e; }
@@ -83,15 +87,15 @@
 
   /* ---------------- in-game hud ---------------- */
   #hud { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-  #hudLeft { position: absolute; left: 2rem; top: 1.5rem; font-size: 1.5rem; padding: .6rem 1.2rem; border-radius: 1rem; background: var(--panel); }
+  #hudLeft { position: absolute; left: var(--safe-x); top: var(--safe-y); font-size: 1.5rem; padding: .6rem 1.2rem; border-radius: 1rem; background: var(--panel); }
   #hudLeft b { color: var(--gold); }
-  #hudCenter { position: absolute; left: 50%; top: 1rem; transform: translateX(-50%); text-align: center; }
+  #hudCenter { position: absolute; left: 50%; top: var(--safe-y); transform: translateX(-50%); text-align: center; }
   #hudCenter .hc1 { font-size: 3.6rem; font-weight: 700; line-height: 1; }
   #hudCenter .hc2 { font-size: 1.4rem; color: #fff; opacity: .95; margin-top: .2rem; }
   #hudCenter .hc1, #hudCenter .hc2 { text-shadow: 0 .2rem 0 #1b1238, .15rem 0 0 #1b1238, -.15rem 0 0 #1b1238, 0 -.15rem 0 #1b1238, 0 .4rem 1rem #0006; }
   #hudCenter.urgent .hc1 { color: #ff6b7d; animation: throb 1s infinite; }
   @keyframes throb { 50% { transform: scale(1.12); } }
-  #miniJoin { position: absolute; right: 1.6rem; top: 1.4rem; display: flex; align-items: center; gap: .8rem; padding: .6rem .9rem .6rem .6rem; border-radius: 1rem; background: var(--panel); }
+  #miniJoin { position: absolute; right: var(--safe-x); top: var(--safe-y); display: flex; align-items: center; gap: .8rem; padding: .6rem .9rem .6rem .6rem; border-radius: 1rem; background: var(--panel); }
   #miniQr { background: #fff; border-radius: .5rem; padding: .2rem; line-height: 0; }
   #miniQr canvas { width: 5.6rem; height: 5.6rem; image-rendering: pixelated; }
   .miniTxt { font-size: 1rem; color: var(--muted); line-height: 1.2; }
@@ -107,8 +111,8 @@
     text-shadow: 0 .18rem 0 #1b1238, .13rem 0 0 #1b1238, -.13rem 0 0 #1b1238, 0 -.13rem 0 #1b1238; white-space: nowrap; }
   @keyframes floatUp { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.4); } 15% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }
     100% { opacity: 0; transform: translate(-50%, -260%) scale(1); } }
-  #toasts { position: absolute; left: 50%; top: 7.5rem; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .5rem; }
-  body.in-lobby #toasts { top: auto; bottom: 6.5rem; }
+  #toasts { position: absolute; left: 50%; top: 10rem; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+  body.in-lobby #toasts { top: auto; bottom: 9rem; }
   .toast { background: var(--panel); padding: .55rem 1.3rem; border-radius: 999px; font-size: 1.35rem; color: var(--c); animation: pop .25s; transition: opacity .5s, transform .5s; }
   .toast.out { opacity: 0; transform: translateY(-1rem); }
   .confetti { position: absolute; top: -3vh; width: .8rem; height: 1.3rem; border-radius: .15rem; animation: fall linear forwards; }
@@ -147,12 +151,12 @@
   .btn.focus { background: var(--gold); color: #2a1650; transform: scale(1.06); outline: none; }
   .resHint { color: var(--muted); font-size: 1.2rem; }
 
-  #soundHint { position: absolute; right: 1.4rem; bottom: 4.6rem; font-size: 1rem; background: #0007; padding: .4rem .9rem; border-radius: 999px; }
+  #soundHint { position: absolute; right: var(--safe-x); bottom: 7rem; font-size: 1rem; background: #0007; padding: .4rem .9rem; border-radius: 999px; }
   /* pointer / Magic Remote / mouse support */
   [data-act] { pointer-events: auto; cursor: pointer; }
   .modeCard:hover, #startBtn:hover, .btn:hover, .tbtn:hover { filter: brightness(1.15); }
   #roundsRow .arrow { padding: 0 .6rem; }
-  #tvTools { position: absolute; right: 1.4rem; bottom: 1.4rem; display: flex; gap: .6rem; }
+  #tvTools { position: absolute; right: var(--safe-x); bottom: var(--safe-y); display: flex; gap: .6rem; }
   .tbtn { min-width: 3rem; height: 3rem; padding: 0 .9rem; border-radius: 999px; background: var(--panel); display: flex; align-items: center; justify-content: center;
     font-size: 1.25rem; font-weight: 600; box-shadow: 0 .3rem 1rem #0004; margin-left: .6rem; }
   .tbtn svg { width: 1.4rem; height: 1.4rem; display: block; }

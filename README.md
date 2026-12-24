@@ -96,8 +96,8 @@ opens it, so game updates only need a `git push`, not a new APK.
    Then re-run the **Build & deploy** workflow (Actions tab), or just push again.
 3. **Try it in a browser.** When the workflow finishes, open
    <https://penguin-grenade.github.io/topple-party/> on a computer. Scan the QR code with your phone.
-4. **Install the TV app.** Use `TopplePartyTV.apk` (included, or downloadable from
-   `https://penguin-grenade.github.io/topple-party/TopplePartyTV.apk` after the first deploy):
+4. **Install the TV app.** Download `TopplePartyTV.apk` from
+   `https://penguin-grenade.github.io/topple-party/TopplePartyTV.apk` after the first deploy:
    * **Easiest:** install the free *Downloader* app on the TV, enter that URL, and install.
      (Allow "Install unknown apps" for Downloader when asked.)
    * **Or with adb:** enable Developer options + USB/network debugging on the TV, then
@@ -106,11 +106,11 @@ opens it, so game updates only need a `git push`, not a new APK.
 
 If you fork/rename the repo, the workflow builds an APK pointing at *your* Pages URL automatically
 (grab it from the Actions run's artifacts or from `<your pages url>/TopplePartyTV.apk`).
-If the TV app can't reach the game it shows a screen where you can edit the URL with the remote.
+If the TV app can't reach the game it shows a screen where you can edit the URL with the remote (HTTPS only).
 
 ### TV remote
 
-Arrows move, **OK** selects, **Back** pauses / goes back. In the lobby: pick a mode, set the
+Arrows move, **OK** selects, **Back** pauses / goes back. The pause menu also has the sound switch. In the lobby: pick a mode, set the
 number of rounds with ◀ ▶, then **START**. `M` on a keyboard toggles sound, `F` toggles full screen.
 Pointer remotes (LG Magic Remote, Samsung's cursor) and mice can click every card and button.
 
@@ -142,14 +142,15 @@ browsers may block WebRTC (phones then can't connect); the Android TV app avoids
   on networks that block device-to-device traffic).
 * The controller page must be served over **HTTPS**, because phones only expose motion sensors to
   secure pages. GitHub Pages takes care of that.
-* Internet is needed for the handshake (and fonts). A dropped phone reconnects automatically and keeps
+* Internet is needed to load the game and for the handshake. A dropped phone reconnects automatically and keeps
   its score and color.
 * If every player leaves mid-game, the game freezes and the TV counts down 10 seconds for someone to
   rejoin, then ends and goes back to the lobby.
 
 **Self-hosting the broker (optional):** run `npm run signal` (starts a PeerJS server on port 9000)
 and open the TV page with `?peerHost=<host>&peerPort=9000&peerSecure=0`. The QR code passes those
-settings on to the phones.
+settings on to the phones. A page loaded over HTTPS (GitHub Pages included) can only reach a broker that
+also has HTTPS, so leave out `peerSecure=0` there and put the broker behind a certificate.
 
 ## Development
 
@@ -167,6 +168,8 @@ npm run dev          # http://localhost:5173
 * **F2** toggles an FPS / render-scale readout. Rendering resolution adapts automatically to keep weak
   TV GPUs smooth.
 * `npm run build` type-checks and outputs the static site to `dist/`.
+* `npm test` runs the quick checks (about a minute and a half): game rules, networking, levels, tower files, and that every
+  tower stands on its own. CI runs it on every pull request and before every deploy.
 * `npm run test:physics` runs headless physics checks: every level must stand still when untouched,
   sample throws, and every Tower Pull tower must stand on its own with every piece able to slide out
   (about 10 minutes, most of it pulling every piece of every tower).
@@ -234,6 +237,8 @@ runs the physics.
   launcher (leanback banner) and also installs on phones/tablets.
 * The game URL lives in `android/app/src/main/java/.../Config.java` (the workflow rewrites it).
 * Open `android/` in Android Studio to build it yourself.
+* CI also builds `TopplePartyTV.aab`, the app bundle Google Play needs. `versionCode` is the workflow's run number.
+* The TV may start its screensaver when no players are connected; it's held off while anyone is playing.
 * **Signing:** CI builds are signed with a throwaway debug key unless you add repo secrets
   `TOPPLE_KEYSTORE_BASE64` (base64 of a `.jks` with key alias `topple`) and
   `TOPPLE_KEYSTORE_PASSWORD`. Use the same key every time if you want TV app updates to install

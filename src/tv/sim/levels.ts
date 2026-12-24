@@ -147,6 +147,7 @@ export const LEVELS: LevelDef[] = [
     name: 'Treasure Bridge',
     blurb: 'Knock out a pillar and the treasure on the bridge falls.',
     modes: ['blast', 'best'],
+    cam: { pos: [0, 6.6, 20], look: [0, 4.1, 0] }, // back far enough that the timer doesn't cover the gem
     build(b) {
       b.plinth(-3.6, 0, 2.8, 1.7, 2);
       b.plinth(3.6, 0, 2.8, 1.7, 2);

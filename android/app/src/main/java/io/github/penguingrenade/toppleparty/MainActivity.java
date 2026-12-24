@@ -2,10 +2,14 @@ package io.github.penguingrenade.toppleparty;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -24,7 +28,9 @@ public class MainActivity extends Activity {
     private static final String KEY_URL = "gameUrl";
 
     private WebView web;
-    private boolean offline;
+    /** showing our own "can't reach the game" page (also read from the bridge's thread) */
+    private volatile boolean offline;
+    private static long lastCrash = -60000;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -33,7 +39,8 @@ public class MainActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         goImmersive();
 
-        WebView.setWebContentsDebuggingEnabled(true);
+        // lets a computer inspect the page over adb: for development builds only
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web = new WebView(this);
         web.setBackgroundColor(0xFF1A1440);
         WebSettings s = web.getSettings();
@@ -45,6 +52,24 @@ public class MainActivity extends Activity {
 
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            /** Only the game itself may load here: this window hands pages the bridge below. */
+            @SuppressWarnings("deprecation")
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                String host = Uri.parse(url).getHost();
+                return host == null || !host.equalsIgnoreCase(Uri.parse(currentUrl()).getHost());
+            }
+
+            /** The page's process died (usually a TV short on memory). Start over instead of crashing. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastCrash < 30000) finish(); // it keeps happening: give up
+                else recreate();
+                lastCrash = now;
+                return true;
+            }
+
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) showOffline(String.valueOf(error.getDescription()));
@@ -183,16 +208,32 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** The game says whether anyone is playing; if not, the TV may start its screensaver. */
+        @JavascriptInterface
+        public void setKeepAwake(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            });
+        }
+
+        // The address can only be changed from our own "can't reach the game" page, never by the game page.
         @JavascriptInterface
         public void setUrl(final String url) {
+            if (!offline) return;
             String u = url == null ? "" : url.trim();
-            if (u.length() > 0 && !u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
+            if (u.startsWith("http://")) u = u.substring(7); // the app only allows HTTPS
+            if (u.length() > 0 && !u.startsWith("https://")) u = "https://" + u;
             getSharedPreferences(PREFS, 0).edit().putString(KEY_URL, u).apply();
             retry();
         }
 
         @JavascriptInterface
         public void resetUrl() {
+            if (!offline) return;
             getSharedPreferences(PREFS, 0).edit().remove(KEY_URL).apply();
             retry();
         }

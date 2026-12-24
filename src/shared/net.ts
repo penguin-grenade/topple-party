@@ -63,6 +63,55 @@ function peerOptions(s: PeerServerConfig): Record<string, unknown> {
   return o;
 }
 
+// ---------- long messages ----------
+// PeerJS's JSON channel refuses anything over about 16 KB, and a big tower file is more than that.
+// Long messages travel as numbered parts and are put back together on the other side.
+const PART_CHARS = 4000; // at most ~12 KB each once quoted and UTF-8 encoded
+const MAX_PARTS = 250;
+
+interface Part {
+  t: 'part';
+  id: number;
+  i: number;
+  n: number;
+  s: string;
+}
+
+let nextPartId = 1;
+/** The messages to actually send for `msg`: itself if it's short, otherwise its parts. */
+export function splitMessage(msg: unknown): unknown[] {
+  const json = JSON.stringify(msg);
+  if (json.length <= PART_CHARS) return [msg];
+  const id = nextPartId++;
+  const n = Math.ceil(json.length / PART_CHARS);
+  return Array.from({ length: n }, (_, i): Part => ({ t: 'part', id, i, n, s: json.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }));
+}
+
+/** Returns a function to feed incoming messages to; it gives back a whole message, or undefined while parts are missing. */
+export function messageJoiner(): (raw: unknown) => unknown {
+  let cur: { id: number; n: number; got: string[] } | null = null;
+  return (raw) => {
+    const p = raw as Part | null;
+    if (!p || typeof p !== 'object' || p.t !== 'part') return raw;
+    if (typeof p.s !== 'string' || p.s.length > PART_CHARS || !Number.isInteger(p.n) || p.n < 1 || p.n > MAX_PARTS) return undefined;
+    // the channel is reliable and ordered, so parts always arrive in sequence
+    if (p.i === 0) cur = { id: p.id, n: p.n, got: [] };
+    if (!cur || cur.id !== p.id || p.i !== cur.got.length) {
+      cur = null;
+      return undefined;
+    }
+    cur.got.push(p.s);
+    if (cur.got.length < cur.n) return undefined;
+    const json = cur.got.join('');
+    cur = null;
+    try {
+      return JSON.parse(json);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 type HostStatus = 'connecting' | 'ready' | 'reconnecting' | 'error';
 
 export class NetHost {
@@ -192,7 +241,7 @@ function wrapPeerConn(conn: any): Link {
     send: (m) => {
       if (!closed && conn.open) {
         try {
-          conn.send(m);
+          for (const part of splitMessage(m)) conn.send(part);
         } catch {
           /* channel closing */
         }
@@ -211,7 +260,11 @@ function wrapPeerConn(conn: any): Link {
     onMessage: () => {},
     onClose: () => {},
   };
-  conn.on('data', (d: unknown) => link.onMessage(d));
+  const join = messageJoiner();
+  conn.on('data', (d: unknown) => {
+    const m = join(d);
+    if (m !== undefined) link.onMessage(m);
+  });
   const fin = () => {
     if (closed) return;
     closed = true;

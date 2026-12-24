@@ -1,3 +1,5 @@
+import '../shared/fonts';
+import { esc } from '../shared/html';
 import { Game } from './game';
 import { initPhysics } from './sim/sim';
 import { LEVELS, PRACTICE, buildLevel } from './sim/levels';
@@ -19,7 +21,7 @@ async function boot() {
     Object.assign(window as any, { __levels: [...LEVELS, PRACTICE, ...TOWERS], __towers: TOWERS, __buildLevel: buildLevel });
     game.begin();
     (window as any).__booted = true;
-    keepAwake();
+    keepAwake(() => game.players.some((p) => p.connected));
     const inApp = /TopplePartyTV/.test(navigator.userAgent);
     const hint = document.getElementById('soundHint')!;
     if (inApp) {
@@ -39,26 +41,48 @@ async function boot() {
     await game.start();
   } catch (e) {
     console.error(e);
-    bootEl.innerHTML = `<div class="bootErr">Something went wrong starting the game.<br><small>${String((e as Error)?.message ?? e)}</small></div>`;
+    bootEl.innerHTML = `<div class="bootErr">Something went wrong starting the game.<br><small>${esc(String((e as Error)?.message ?? e))}</small></div>`;
   }
 }
 
-/** Ask the TV not to start its screensaver while the game is open (browsers that support it). */
-function keepAwake() {
+/**
+ * Hold off the TV's screensaver while someone is playing, and let it start when nobody is (Android
+ * TV requires that). The TV app does it through its bridge, browsers through the Wake Lock API.
+ */
+function keepAwake(wanted: () => boolean) {
+  const app = (window as any).TopplePartyApp;
+  if (app?.setKeepAwake) {
+    let last: boolean | null = null;
+    const tell = () => {
+      const on = wanted();
+      if (on !== last) app.setKeepAwake((last = on));
+    };
+    tell();
+    setInterval(tell, 1000);
+    return;
+  }
   const nav = navigator as any;
   if (!nav.wakeLock) return;
   let lock: any = null;
+  let pending = false;
   const req = () => {
-    if (lock || document.visibilityState !== 'visible') return;
+    if (!wanted()) {
+      lock?.release?.();
+      return;
+    }
+    if (lock || pending || document.visibilityState !== 'visible') return;
+    pending = true;
     nav.wakeLock
       .request('screen')
       .then((l: any) => {
         lock = l;
         l.addEventListener?.('release', () => (lock = null));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .then(() => (pending = false));
   };
   req();
+  setInterval(req, 2000);
   document.addEventListener('visibilitychange', req);
   window.addEventListener('pointerdown', req);
   window.addEventListener('keydown', req);
