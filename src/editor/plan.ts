@@ -1,6 +1,7 @@
 // The plan view: a top-down canvas of one layer at a time, where pieces are placed and moved.
 // x runs right, z runs down the screen (toward where the game camera sits).
 
+import { shade } from '../shared/color';
 import { PIECE_HEIGHT, PIECE_WIDTH, type PieceJson } from '../tv/sim/towerFile';
 import { LAYER_H, Model, PITCH, r, type Ref } from './model';
 
@@ -10,6 +11,8 @@ export interface Settings {
   len: number;
   ang: number;
   gold: boolean;
+  /** paint for new pieces and plinths ("#rrggbb"), or null for plain wood and stone */
+  color: string | null;
   crownSize: number;
   plinthH: number;
   /** grid snap in units (0 = off) */
@@ -172,6 +175,7 @@ export class Plan {
         const p: PieceJson = { x: this.snap(w.x), y: m.layerY, z: this.snap(w.z), len: s.len };
         if (s.ang) p.ang = s.ang;
         if (s.gold) p.gold = true;
+        if (s.color) p.color = s.color;
         m.edit(() => {
           m.tower.pieces.push(p);
           m.selection = [{ kind: 'piece', i: m.tower.pieces.length - 1 }];
@@ -259,7 +263,7 @@ export class Plan {
       const x0 = Math.min(d.start.x, this.snap(w.x)), x1 = Math.max(d.start.x, this.snap(w.x)), z0 = Math.min(d.start.z, this.snap(w.z)), z1 = Math.max(d.start.z, this.snap(w.z));
       if (x1 - x0 >= 0.5 && z1 - z0 >= 0.5)
         m.edit(() => {
-          m.tower.plinths.push({ x: r((x0 + x1) / 2), z: r((z0 + z1) / 2), w: r(x1 - x0), d: r(z1 - z0), ...(s.plinthH !== 1 ? { h: s.plinthH } : {}) });
+          m.tower.plinths.push({ x: r((x0 + x1) / 2), z: r((z0 + z1) / 2), w: r(x1 - x0), d: r(z1 - z0), ...(s.plinthH !== 1 ? { h: s.plinthH } : {}), ...(s.color ? { color: s.color } : {}) });
           m.selection = [{ kind: 'plinth', i: m.tower.plinths.length - 1 }];
         });
     }
@@ -293,6 +297,7 @@ export class Plan {
       const p: PieceJson = { x: r(a.x + ax * dir * k * PITCH), y: m.layerY, z: r(a.z + az * dir * k * PITCH), len: s.len };
       if (s.ang) p.ang = s.ang;
       if (s.gold) p.gold = true;
+      if (s.color) p.color = s.color;
       out.push(p);
     }
     return out;
@@ -342,7 +347,7 @@ export class Plan {
     }
     const m = this.model, t = m.tower, y = m.layerY;
     // plinths
-    t.plinths.forEach((p, i) => this.rect({ x: p.x, z: p.z, hl: p.w / 2, hw: p.d / 2, ang: ((p.ang ?? 0) * Math.PI) / 180 }, COL.plinth, COL.plinthEdge, 1, m.isSelected({ kind: 'plinth', i }) ? COL.sel : null));
+    t.plinths.forEach((p, i) => this.rect({ x: p.x, z: p.z, hl: p.w / 2, hw: p.d / 2, ang: ((p.ang ?? 0) * Math.PI) / 180 }, p.color ? shade(p.color, 0.7) : COL.plinth, p.color ?? COL.plinthEdge, 1, m.isSelected({ kind: 'plinth', i }) ? COL.sel : null));
     // the layer below, then two below, faint; the layer above as outlines
     const below1 = r(y - LAYER_H), below2 = r(y - 2 * LAYER_H), above = r(y + LAYER_H);
     const draw = (which: 'far' | 'below' | 'current' | 'above') => {
@@ -353,9 +358,10 @@ export class Plan {
         const f = { x: p.x, z: p.z, hl: p.len / 2, hw: (p.w ?? PIECE_WIDTH) / 2, ang: ((p.ang ?? 0) * Math.PI) / 180 };
         const ref = { kind: 'piece' as const, i };
         const flagged = this.flagged.has(`piece ${i}`);
-        if (which === 'current') this.rect(f, p.gold ? COL.gold : COL.piece, flagged ? COL.bad : COL.pieceEdge, flagged ? 3 : 1.5, m.isSelected(ref) ? COL.sel : this.hover && this.hover.kind === 'piece' && this.hover.i === i ? COL.hover : null, true);
+        if (which === 'current') this.rect(f, p.gold ? COL.gold : p.color ?? COL.piece, flagged ? COL.bad : COL.pieceEdge, flagged ? 3 : 1.5, m.isSelected(ref) ? COL.sel : this.hover && this.hover.kind === 'piece' && this.hover.i === i ? COL.hover : null, true);
         else if (which === 'above') this.rect(f, null, COL.above, 1, null);
-        else this.rect(f, which === 'below' ? COL.below : COL.far, which === 'below' ? COL.belowEdge : COL.far, 1, null);
+        else if (which === 'below') this.rect(f, p.color ? shade(p.color, 0.5) : COL.below, p.color ? shade(p.color, 0.3) : COL.belowEdge, 1, null);
+        else this.rect(f, p.color ? shade(p.color, 0.25) : COL.far, p.color ? shade(p.color, 0.25) : COL.far, 1, null);
       });
       if (which === 'current' || which === 'below')
         t.crowns.forEach((c, i) => {

@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BALL_R, ISLAND_R, type Entity, type Sim, type V3 } from '../sim/sim';
-import type { CamSpec, PlinthSpec } from '../sim/levels';
+import { CAM_FOV, type CamSpec, type PlinthSpec } from '../sim/levels';
 import type { BlockType } from '../sim/blocks';
-import { blockMaterial } from './textures';
+import { blockMaterial, paintMaterial } from './textures';
 import { Fx } from './fx';
 
 const tmpV = new THREE.Vector3();
@@ -12,11 +12,17 @@ const tmpP = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const tmpS = new THREE.Vector3();
 const tmpM = new THREE.Matrix4();
+const tmpC = new THREE.Color();
+
+// adapt(): the least of the full resolution it goes down to, and how soon (ms) it first tries to go back up
+const MIN_SCALE = 0.4;
+const PATIENCE = 6000;
 
 interface InstGroup {
   key: string;
   mesh: THREE.InstancedMesh;
-  /** slots handed out so far (free ones are reused first) */
+  /** how many slots the mesh has, and how many were handed out so far (only those are drawn; free ones are reused first) */
+  room: number;
   used: number;
   free: number[];
   /** blocks currently shown through this group; an empty group is hidden so it costs nothing */
@@ -28,7 +34,7 @@ interface InstGroup {
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.3, 500);
+  readonly camera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.3, 500);
   readonly fx = new Fx();
   private sun: THREE.DirectionalLight;
   /** balls: one mesh each */
@@ -42,6 +48,7 @@ export class Renderer {
   private plinthGroup = new THREE.Group();
   private cloudGroups: THREE.Object3D[] = [];
   private plinthMat = new THREE.MeshStandardMaterial({ color: '#bcc6da', roughness: 0.85 });
+  private plinthMats = new Map<string, THREE.MeshStandardMaterial>();
   private trimMat = new THREE.MeshStandardMaterial({ color: '#fff1d0', roughness: 0.7 });
 
   // camera rig
@@ -74,8 +81,13 @@ export class Renderer {
   private baseRatio = 1;
   private scale = 1;
   private frameAvg = 16;
+  /** how long (ms) frames have been coming too slowly, or fast enough */
   private slowT = 0;
-  private fastT = 0;
+  private goodT = 0;
+  /** how long it has to run smoothly before a sharper picture gets a try */
+  private patience = PATIENCE;
+  /** when the last step was one up: the time of it */
+  private raisedAt: number | null = null;
   lowQuality = false;
   private needResize = false;
 
@@ -135,8 +147,9 @@ export class Renderer {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    // never render more than ~1080 physical rows; TVs are big but their GPUs are small
-    this.baseRatio = Math.min(window.devicePixelRatio || 1, 1080 / h, this.lowQuality ? 0.85 : 1.5);
+    // Never render more than ~1080 physical rows, and a few less on TVs: they are big but their GPUs
+    // are small. (Rows, not a ratio: the Android TV app's page is 540 high with two pixels to each.)
+    this.baseRatio = Math.min(window.devicePixelRatio || 1, this.lowQuality ? 918 / h : Math.min(1080 / h, 1.5));
     this.gl.setPixelRatio(this.baseRatio * this.scale);
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -168,15 +181,26 @@ export class Renderer {
       const g = new THREE.Group();
       g.position.set(p.x, 0, p.z);
       g.rotation.y = p.rotY;
-      const body = new THREE.Mesh(new RoundedBoxGeometry(p.w, p.h, p.d, 2, 0.08), this.plinthMat);
+      const body = new THREE.Mesh(new RoundedBoxGeometry(p.w, p.h, p.d, 2, 0.08), this.plinthMatFor(p.color));
       body.position.y = p.h / 2 - 0.02;
       body.castShadow = body.receiveShadow = true;
-      const trim = new THREE.Mesh(new RoundedBoxGeometry(p.w + 0.16, 0.16, p.d + 0.16, 2, 0.06), this.trimMat);
+      const trim = new THREE.Mesh(new RoundedBoxGeometry(p.w + 0.16, 0.16, p.d + 0.16, 2, 0.06), p.color ? this.plinthMatFor(p.color) : this.trimMat);
       trim.position.y = p.h - 0.08;
       trim.receiveShadow = true;
       g.add(body, trim);
       this.plinthGroup.add(g);
     }
+  }
+
+  /** Stone-grey unless the stand has a colour of its own. */
+  private plinthMatFor(color?: string) {
+    if (!color) return this.plinthMat;
+    let m = this.plinthMats.get(color);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+      this.plinthMats.set(color, m);
+    }
+    return m;
   }
 
   setCamera(spec: CamSpec, instant = false) {
@@ -222,6 +246,25 @@ export class Renderer {
 
   /** Create/update/remove meshes to mirror the simulation. `colorOf` maps player id -> color. */
   sync(sim: Sim, colorOf: (player: number) => string) {
+    // what is gone hands its slot back first, so a new level can have the old one's
+    for (const [e, { g, i }] of this.slotOf) {
+      if (!e.gone) continue;
+      this.slotOf.delete(e);
+      if (this.outlineOf === e) this.setOutline(null);
+      if (--g.live === 0) {
+        g.used = 0;
+        g.free = [];
+        g.settled = undefined;
+        g.mesh.visible = false;
+        continue;
+      }
+      // park the instance out of sight
+      tmpM.makeScale(0, 0, 0);
+      g.mesh.setMatrixAt(i, tmpM);
+      g.mesh.instanceMatrix.needsUpdate = true;
+      g.free.push(i);
+      g.settled?.delete(i); // whoever gets this slot next must be drawn, asleep or not
+    }
     for (const e of sim.ents) {
       if (e.gone || this.meshes.has(e) || this.slotOf.has(e)) continue;
       if (e.kind === 'ball') {
@@ -231,16 +274,22 @@ export class Renderer {
         this.meshes.set(e, m);
         continue;
       }
-      const key = `${e.size.x.toFixed(3)}|${e.size.y.toFixed(3)}|${e.size.z.toFixed(3)}|${e.type}`;
+      const key = `${e.size.x.toFixed(3)}|${e.size.y.toFixed(3)}|${e.size.z.toFixed(3)}|${e.color ? 'paint' : e.type}`;
       let g = this.inst.get(key);
       if (!g) {
-        g = { key, mesh: null as unknown as THREE.InstancedMesh, used: 0, free: [], live: 0 };
+        g = { key, mesh: null as unknown as THREE.InstancedMesh, room: 0, used: 0, free: [], live: 0 };
         this.inst.set(key, g);
       }
       let i = g.free.pop() ?? -1;
       if (i < 0) {
-        if (!g.mesh || g.used >= g.mesh.count) this.growGroup(g, e);
+        if (g.used >= g.room) this.growGroup(g, e);
         i = g.used++;
+        g.mesh.count = g.used;
+      }
+      if (e.color) {
+        // painted pieces share one mesh per size, whatever their colour
+        g.mesh.setColorAt(i, tmpC.set(e.color));
+        g.mesh.instanceColor!.needsUpdate = true;
       }
       this.slotOf.set(e, { g, i });
       g.live++;
@@ -260,18 +309,6 @@ export class Renderer {
       m.scale.setScalar(left < 0.5 ? Math.max(0.01, left / 0.5) : 1);
     }
     for (const [e, { g, i }] of this.slotOf) {
-      if (e.gone) {
-        // park the instance out of sight and hand its slot back
-        tmpM.makeScale(0, 0, 0);
-        g.mesh.setMatrixAt(i, tmpM);
-        g.mesh.instanceMatrix.needsUpdate = true;
-        g.free.push(i);
-        g.settled?.delete(i); // whoever gets this slot next must be drawn, asleep or not
-        this.slotOf.delete(e);
-        if (--g.live === 0) g.mesh.visible = false;
-        if (this.outlineOf === e) this.setOutline(null);
-        continue;
-      }
       if (e.body.isSleeping() && e.dieAt === Infinity && g.settled?.has(i)) continue;
       const t = e.body.translation();
       const r = e.body.rotation();
@@ -302,17 +339,20 @@ export class Renderer {
 
   /** Make room for more instances of a kind of block (doubling), keeping the ones already placed. */
   private growGroup(g: InstGroup, sample: Entity) {
-    const cap = g.mesh ? g.mesh.count * 2 : 32;
-    const mesh = new THREE.InstancedMesh(this.geoFor(sample.size.x, sample.size.y, sample.size.z), blockMaterial(sample.type as BlockType, this.gl.capabilities.getMaxAnisotropy()), cap);
+    const room = g.room ? g.room * 2 : 32;
+    const aniso = this.gl.capabilities.getMaxAnisotropy();
+    const mesh = new THREE.InstancedMesh(this.geoFor(sample.size.x, sample.size.y, sample.size.z), sample.color ? paintMaterial(aniso) : blockMaterial(sample.type as BlockType, aniso), room);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false; // its instances are all over the tower; the box at its origin says nothing
-    tmpM.makeScale(0, 0, 0);
-    for (let i = 0; i < cap; i++) mesh.setMatrixAt(i, tmpM);
     if (g.mesh) {
-      for (let i = 0; i < g.mesh.count; i++) {
+      for (let i = 0; i < g.used; i++) {
         g.mesh.getMatrixAt(i, tmpM);
         mesh.setMatrixAt(i, tmpM);
+        if (g.mesh.instanceColor) {
+          g.mesh.getColorAt(i, tmpC);
+          mesh.setColorAt(i, tmpC);
+        }
       }
       this.scene.remove(g.mesh);
       g.mesh.dispose();
@@ -320,6 +360,7 @@ export class Renderer {
     mesh.instanceMatrix.needsUpdate = true;
     this.scene.add(mesh);
     g.mesh = mesh;
+    g.room = room;
     g.settled = undefined;
   }
 
@@ -421,27 +462,30 @@ export class Renderer {
     }
   }
 
+  /** Draw fewer pixels while frames come too slowly, and more again once they have kept up for a while. */
   private adapt(ms: number) {
     this.frameAvg = this.frameAvg * 0.95 + ms * 0.05;
     if (this.frameAvg > 21) {
+      this.goodT = 0;
       this.slowT += ms;
-      this.fastT = 0;
-      if (this.slowT > 1500 && this.scale > 0.5) {
-        this.scale = Math.max(0.5, this.scale - 0.1);
-        this.slowT = 0;
-        this.needResize = true;
-      }
-    } else if (this.frameAvg < 14.5) {
-      this.fastT += ms;
-      this.slowT = 0;
-      if (this.fastT > 5000 && this.scale < 1) {
-        this.scale = Math.min(1, this.scale + 0.1);
-        this.fastT = 0;
-        this.needResize = true;
-      }
+      if (this.slowT < 1200 || this.scale <= MIN_SCALE) return;
+      // if a step up is what did it, wait longer before trying again
+      if (this.raisedAt !== null && this.t - this.raisedAt < 4) this.patience *= 2;
+      this.raisedAt = null;
+      this.setScale(this.scale - (this.frameAvg > 32 ? 0.2 : 0.1));
     } else {
-      this.slowT = this.fastT = 0;
+      this.slowT = 0;
+      this.goodT += ms;
+      if (this.goodT < this.patience || this.scale >= 1) return;
+      if (this.raisedAt !== null) this.patience = PATIENCE; // the last step up went well
+      this.raisedAt = this.t;
+      this.setScale(this.scale + 0.1);
     }
+  }
+  private setScale(s: number) {
+    this.scale = Math.min(1, Math.max(MIN_SCALE, Math.round(s * 10) / 10));
+    this.slowT = this.goodT = 0;
+    this.needResize = true;
   }
 
   get fps() {

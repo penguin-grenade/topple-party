@@ -80,7 +80,7 @@ export class PullRun {
     this.thr = outThreshold(piece);
     this.speed = opts.speed ?? 1.3;
     this.wiggle = opts.wiggle ?? 0.4;
-    this.snapshot = snapshotOf(sim.blocks());
+    this.snapshot = snapshotOf(sim);
     sim.grabStart(piece, this.axis);
   }
 
@@ -195,7 +195,7 @@ export class SettleRun {
       sim.step();
       this.frames++;
       if (this.frames === this.settleFrames) {
-        this.snapshot = snapshotOf(sim.blocks());
+        this.snapshot = snapshotOf(sim);
         this.start = new Map(sim.blocks().map((e) => [e, pos(e)]));
       }
       return false;

@@ -12,6 +12,8 @@ export interface BlockSpec {
   rotY: number;
   /** top of the stand this block belongs to; falling below it scores */
   baseY: number;
+  /** paint colour (#rrggbb) for a painted tower piece; plain wood without it */
+  color?: string;
 }
 export interface PlinthSpec {
   x: number;
@@ -20,6 +22,8 @@ export interface PlinthSpec {
   d: number;
   h: number;
   rotY: number;
+  /** colour (#rrggbb); the usual pale stone without it */
+  color?: string;
 }
 export interface CamSpec {
   pos: [number, number, number];
@@ -44,6 +48,8 @@ export interface LevelDef {
   build(b: Builder, rnd: () => number): void;
 }
 
+/** Vertical field of view of the TV camera, in degrees. */
+export const CAM_FOV = 38;
 export const DEFAULT_CAM: CamSpec = { pos: [0, 6.0, 17], look: [0, 3.0, 0] };
 const GAP = 0.003;
 const SIDE_GAP = 0.02;
@@ -52,15 +58,17 @@ export class Builder {
   blocks: BlockSpec[] = [];
   plinths: PlinthSpec[] = [];
   base = 0;
+  /** paint for the tower pieces added from here on (null = plain wood) */
+  color: string | null = null;
 
-  plinth(x: number, z: number, w: number, d: number, h: number, rotY = 0): number {
-    this.plinths.push({ x, z, w, d, h, rotY });
+  plinth(x: number, z: number, w: number, d: number, h: number, rotY = 0, color?: string): number {
+    this.plinths.push({ x, z, w, d, h, rotY, ...(color ? { color } : {}) });
     this.base = h;
     return h;
   }
   /** Adds a block whose bottom face rests at `bottom`. Returns the height of its top face. */
   box(type: BlockType, x: number, bottom: number, z: number, sx = 1, sy = 1, sz = 1, rotY = 0): number {
-    this.blocks.push({ type, x, y: bottom + GAP + sy / 2, z, sx, sy, sz, rotY, baseY: this.base });
+    this.blocks.push({ type, x, y: bottom + GAP + sy / 2, z, sx, sy, sz, rotY, baseY: this.base, ...(this.color && type === 'jenga' ? { color: this.color } : {}) });
     return bottom + GAP + sy;
   }
   /** Stack of cubes, bottom to top. */

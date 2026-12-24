@@ -33,6 +33,8 @@ export interface PieceJson {
   h?: number;
   /** a gold piece pays a bonus when pulled */
   gold?: boolean;
+  /** paint, as "#rrggbb" (default: plain wood; a gold piece is always gold) */
+  color?: string;
 }
 export interface CrownJson {
   x: number;
@@ -49,6 +51,8 @@ export interface PlinthJson {
   d: number;
   h?: number;
   ang?: number;
+  /** paint, as "#rrggbb" (default: stone) */
+  color?: string;
 }
 export interface TowerJson {
   format: typeof TOWER_FORMAT;
@@ -73,7 +77,10 @@ export interface TowerCheck {
 }
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/i;
+const COLOR_RE = /^#[0-9a-f]{6}$/i;
 const num = (v: unknown, lo = -1e6, hi = 1e6): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+/** Is this a paint colour a tower file may use? (Exactly "#rrggbb": it also ends up in SVG markup.) */
+export const isTowerColor = (v: unknown): v is string => typeof v === 'string' && COLOR_RE.test(v);
 
 /** Structural sanity: is this a well-formed tower file? Does not build it. */
 export function validateTowerJson(t: unknown): TowerCheck {
@@ -93,6 +100,7 @@ export function validateTowerJson(t: unknown): TowerCheck {
       if (!p || !num(p.x, -60, 60) || !num(p.z, -60, 60) || !num(p.w, 0.2, 60) || !num(p.d, 0.2, 60)) errors.push(`plinth ${i}: needs x, z, w, d`);
       if (p && p.h !== undefined && !num(p.h, 0.1, 10)) errors.push(`plinth ${i}: h must be 0.1-10`);
       if (p && p.ang !== undefined && !num(p.ang, -3600, 3600)) errors.push(`plinth ${i}: ang must be degrees`);
+      if (p && p.color !== undefined && !isTowerColor(p.color)) errors.push(`plinth ${i}: color must look like "#c0392b"`);
     });
   if (!Array.isArray(o.pieces)) errors.push('pieces must be an array');
   else {
@@ -103,6 +111,7 @@ export function validateTowerJson(t: unknown): TowerCheck {
       if (p && p.ang !== undefined && !num(p.ang, -3600, 3600)) errors.push(`piece ${i}: ang must be degrees`);
       if (p && p.w !== undefined && !num(p.w, 0.3, 4)) errors.push(`piece ${i}: w must be 0.3-4`);
       if (p && p.h !== undefined && !num(p.h, 0.2, 2)) errors.push(`piece ${i}: h must be 0.2-2`);
+      if (p && p.color !== undefined && !isTowerColor(p.color)) errors.push(`piece ${i}: color must look like "#c0392b"`);
     });
   }
   if (!Array.isArray(o.crowns)) errors.push('crowns must be an array');
@@ -118,12 +127,12 @@ export function validateTowerJson(t: unknown): TowerCheck {
 }
 
 const rad = (deg = 0) => (deg * Math.PI) / 180;
-/** radians -> degrees in (-180, 180], rounded to hundredths */
+/** radians -> degrees in (-180, 180], rounded to thousandths */
 const deg = (r = 0) => {
   let d = ((r * 180) / Math.PI) % 360;
   if (d <= -180) d += 360;
   if (d > 180) d -= 360;
-  return Math.round(d * 100) / 100;
+  return Math.round(d * 1000) / 1000;
 };
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
 
@@ -137,31 +146,32 @@ export function towerFromJson(t: TowerJson): LevelDef & { substeps: number; yaw?
     substeps: 1,
     yaw: t.yaw,
     build(b: Builder) {
-      for (const p of t.plinths) b.plinth(p.x, p.z, p.w, p.d, p.h ?? 1, rad(p.ang));
+      for (const p of t.plinths) b.plinth(p.x, p.z, p.w, p.d, p.h ?? 1, rad(p.ang), p.color);
       // pieces stand on whichever plinth is under them (that decides what counts as "fallen off")
       for (const p of t.pieces) {
-        b.base = plinthUnder(t.plinths, p.x, p.z);
+        b.base = plinthUnder(b.plinths, p.x, p.z);
+        b.color = p.color ?? null;
         b.box(p.gold ? 'jgold' : 'jenga', p.x, p.y, p.z, p.len, p.h ?? PIECE_HEIGHT, p.w ?? PIECE_WIDTH, rad(p.ang));
       }
       for (const c of t.crowns) {
-        b.base = plinthUnder(t.plinths, c.x, c.z);
+        b.base = plinthUnder(b.plinths, c.x, c.z);
         b.box('crown', c.x, c.y, c.z, c.size ?? 1, c.size ?? 1, c.size ?? 1);
       }
     },
   };
 }
 
-/** Height of the plinth under (x, z), or of the nearest one for a block hanging out past every plinth. */
-function plinthUnder(ps: PlinthJson[], x: number, z: number): number {
+/** Height of the (tallest) plinth under (x, z), or of the nearest one for a block hanging out past every plinth. */
+export function plinthUnder(ps: PlinthSpec[], x: number, z: number): number {
   let best = 0, bestDist = Infinity;
   for (const p of ps) {
-    const c = Math.cos(rad(p.ang)), s = Math.sin(rad(p.ang));
+    const c = Math.cos(p.rotY), s = Math.sin(p.rotY);
     const dx = x - p.x, dz = z - p.z;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     const dist = Math.hypot(Math.max(0, Math.abs(lx) - p.w / 2), Math.max(0, Math.abs(lz) - p.d / 2));
-    if (dist < bestDist) {
+    if (dist < bestDist || (dist === bestDist && p.h > best)) {
       bestDist = dist;
-      best = p.h ?? 1;
+      best = p.h;
     }
   }
   return best;
@@ -185,10 +195,11 @@ export function specToJson(spec: LevelSpec, meta: { id: string; name: string; bl
       if (k.sz !== PIECE_WIDTH) p.w = r4(k.sz);
       if (k.sy !== PIECE_HEIGHT) p.h = r4(k.sy);
       if (k.type === 'jgold') p.gold = true;
+      if (k.color) p.color = k.color;
       pieces.push(p);
     }
   }
-  const plinths: PlinthJson[] = spec.plinths.map((p: PlinthSpec) => ({ x: r4(p.x), z: r4(p.z), w: r4(p.w), d: r4(p.d), ...(p.h !== 1 ? { h: r4(p.h) } : {}), ...(p.rotY ? { ang: deg(p.rotY) } : {}) }));
+  const plinths: PlinthJson[] = spec.plinths.map((p: PlinthSpec) => ({ x: r4(p.x), z: r4(p.z), w: r4(p.w), d: r4(p.d), ...(p.h !== 1 ? { h: r4(p.h) } : {}), ...(p.rotY ? { ang: deg(p.rotY) } : {}), ...(p.color ? { color: p.color } : {}) }));
   return { format: TOWER_FORMAT, version: TOWER_FORMAT_VERSION, id: meta.id, name: meta.name, ...(meta.blurb ? { blurb: meta.blurb } : {}), ...(meta.yaw !== undefined ? { yaw: meta.yaw } : {}), plinths, pieces, crowns };
 }
 
@@ -219,15 +230,18 @@ export function parseTowerJson(text: string): { tower?: TowerJson; check: TowerC
 // ---------------------------------------------------------------------------------------------
 // Structural checks a design tool can show while you build (also run by the tower lab).
 
-interface Box {
+/** A block seen from straight above. */
+export interface Footprint {
   x: number;
   z: number;
-  y0: number;
-  y1: number;
   hl: number; // half length (along its axis)
   hw: number; // half width
   ax: number; // axis (unit vector)
   az: number;
+}
+interface Box extends Footprint {
+  y0: number;
+  y1: number;
   kind: 'piece' | 'crown' | 'plinth';
   index: number;
 }
@@ -240,8 +254,8 @@ function boxes(t: TowerJson): Box[] {
   return out;
 }
 
-/** Do two boxes' footprints overlap (separating-axis test on their two axes each)? */
-function footprintsOverlap(a: Box, b: Box, tol = 0.005): boolean {
+/** Do two footprints overlap by more than `tol` (separating-axis test on their two axes each)? */
+export function footprintsOverlap(a: Footprint, b: Footprint, tol = 0.005): boolean {
   const axes = [
     [a.ax, a.az],
     [-a.az, a.ax],
@@ -249,7 +263,7 @@ function footprintsOverlap(a: Box, b: Box, tol = 0.005): boolean {
     [-b.az, b.ax],
   ];
   for (const [nx, nz] of axes) {
-    const proj = (c: Box) => {
+    const proj = (c: Footprint) => {
       const center = c.x * nx + c.z * nz;
       const r = Math.abs(c.ax * nx + c.az * nz) * c.hl + Math.abs(-c.az * nx + c.ax * nz) * c.hw;
       return [center - r, center + r];
@@ -258,21 +272,6 @@ function footprintsOverlap(a: Box, b: Box, tol = 0.005): boolean {
     if (a1 <= b0 + tol || b1 <= a0 + tol) return false;
   }
   return true;
-}
-
-/** Points along a box's centre line and edges, for support sampling. */
-function samples(c: Box): [number, number][] {
-  const pts: [number, number][] = [];
-  for (let i = -4; i <= 4; i++)
-    for (const w of [-0.8, 0, 0.8]) {
-      const l = (c.hl * i) / 4.2, s = c.hw * w;
-      pts.push([c.x + c.ax * l - c.az * s, c.z + c.az * l + c.ax * s]);
-    }
-  return pts;
-}
-function inside(c: Box, x: number, z: number): boolean {
-  const dx = x - c.x, dz = z - c.z;
-  return Math.abs(dx * c.ax + dz * c.az) <= c.hl + 0.001 && Math.abs(-dx * c.az + dz * c.ax) <= c.hw + 0.001;
 }
 
 const label = (b: Box) => `${b.kind} ${b.index} at (${b.x.toFixed(2)}, ${b.y0.toFixed(2)}, ${b.z.toFixed(2)})`;
@@ -300,8 +299,7 @@ export function analyzeTower(t: TowerJson): TowerCheck {
       if (p.kind === 'plinth' && a.y0 < p.y1 - 0.002 && footprintsOverlap(a, p)) errors.push(`${label(a)} is inside plinth ${p.index}`);
   // support: every block needs something directly under some of its footprint
   for (const a of solids) {
-    const under = all.filter((b) => b !== a && Math.abs(b.y1 - a.y0) <= 0.03 + LAYER_GAP);
-    const touching = under.filter((b) => samples(a).some(([x, z]) => inside(b, x, z)));
+    const touching = all.filter((b) => b !== a && Math.abs(b.y1 - a.y0) <= 0.03 + LAYER_GAP && footprintsOverlap(a, b, 0.05));
     if (!touching.length) {
       if (a.y0 <= 0.03) continue; // on the ground
       errors.push(`${label(a)} has nothing under it`);

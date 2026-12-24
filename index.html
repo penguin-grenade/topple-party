@@ -55,6 +55,9 @@
   #towerRow .tSil { width: 3.4rem; height: 4.2rem; flex: none; }
   #towerRow .tTxt { flex: 1; font-size: 1.15rem; line-height: 1.25; color: var(--muted); }
   #towerRow .tTxt b { color: var(--gold); font-size: 1.35rem; }
+  #towerRow .tSet { display: flex; justify-content: space-between; align-items: baseline; }
+  #towerRow .tSet small { color: #7fd6ff; visibility: hidden; }
+  #towerRow.focus .tSet small { visibility: visible; }
   #towerRow .tName { color: #fff; font-size: 1.55rem; font-weight: 700; }
   #towerRow small { font-size: .95rem; }
   #towerRow .arrow { opacity: .6; font-size: 1.2rem; padding: 0 .4rem; }
@@ -90,6 +93,7 @@
   #hudLeft { position: absolute; left: var(--safe-x); top: var(--safe-y); font-size: 1.5rem; padding: .6rem 1.2rem; border-radius: 1rem; background: var(--panel); }
   #hudLeft b { color: var(--gold); }
   #hudCenter { position: absolute; left: 50%; top: var(--safe-y); transform: translateX(-50%); text-align: center; }
+  #hudCenter.aside { left: var(--safe-x); top: calc(var(--safe-y) + 4rem); transform: none; text-align: left; }
   #hudCenter .hc1 { font-size: 3.6rem; font-weight: 700; line-height: 1; }
   #hudCenter .hc2 { font-size: 1.4rem; color: #fff; opacity: .95; margin-top: .2rem; }
   #hudCenter .hc1, #hudCenter .hc2 { text-shadow: 0 .2rem 0 #1b1238, .15rem 0 0 #1b1238, -.15rem 0 0 #1b1238, 0 -.15rem 0 #1b1238, 0 .4rem 1rem #0006; }
@@ -104,6 +108,8 @@
   /* ---------------- banner, popups, toasts ---------------- */
   #banner { position: absolute; left: 0; right: 0; top: 36%; text-align: center; opacity: 0; transform: scale(.6); transition: opacity .2s, transform .35s cubic-bezier(.2, 1.6, .4, 1); }
   #banner.show { opacity: 1; transform: scale(1); }
+  #banner.high { top: var(--safe-y); }
+  #banner.low { top: 62%; }
   #banner .bBig { font-size: 6.4rem; font-weight: 700; color: var(--c); line-height: 1.05;
     text-shadow: 0 .45rem 0 #1b1238, .3rem 0 0 #1b1238, -.3rem 0 0 #1b1238, 0 -.3rem 0 #1b1238, .2rem .2rem 0 #1b1238, -.2rem .2rem 0 #1b1238, 0 1rem 2rem #0007; }
   #banner .bSmall { display: inline-block; margin-top: 1rem; font-size: 1.9rem; font-weight: 600; background: var(--panel); padding: .5rem 1.4rem; border-radius: 999px; }

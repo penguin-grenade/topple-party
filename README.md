@@ -3,7 +3,8 @@
 A Boom Blox–style party game for **Android TV** where everyone's **phone is the controller**.
 Players scan a QR code on the TV, then point their phone at the screen like a Wii remote and
 **flick their wrist to throw**. Knock blocks off their stands, set off bombs, and pull blocks out
-of a wobbly tower without toppling it.
+of a wobbly tower without toppling it: anything from a classic stack to a dragon, a galleon in the
+arms of a kraken or a ringed planet.
 
 ![Lobby](docs/lobby.jpg)
 
@@ -17,18 +18,24 @@ of a wobbly tower without toppling it.
 | --- | --- | --- |
 | **Blast Party** | Everyone at once | Timed levels. Knock blocks off their stands; whoever's ball knocked it gets the points. Gold = 10, Gem = 25, Skull = −10. |
 | **Best Shot** | Take turns | Everyone gets 3 balls on an identical copy of the level. Biggest topple wins the round. |
-| **Tower Pull** | Take turns | Jenga-style, on twenty-one towers that get harder as you climb (see below). Aim at a piece, hold **GRAB**, and slide your thumb (or tilt the phone) the way it should go to pull it out. Every piece slides; the physics is the challenge. There's no time limit, but you can't pass: your turn only ends when a piece comes all the way out. If only your piece comes out, it scores: deeper pieces score more, long pieces +3, **gold** pieces +15. If other pieces fall too, that's a **spill**: no points, −5 for each piece that fell (−15 at most), the fallen pieces are cleared away and play goes on. Pieces that just slide or get nudged don't count. The tower only ends when a **crown** falls (−15 for whoever dropped it). On your turn, the **camera pad** on your phone turns the tower (drag ↔), looks higher/lower (drag ↕) and zooms (pinch or ＋/−). |
+| **Tower Pull** | Take turns | Jenga-style, on thirty-five towers: twenty-one classics that get harder as you climb, and [the Wonders](#the-wonders), fourteen huge painted structures. Aim at a piece, hold **GRAB**, and slide your thumb (or tilt the phone) the way it should go to pull it out. Every piece slides; the physics is the challenge. There's no time limit, but you can't pass: your turn only ends when a piece comes all the way out. If only your piece comes out, it scores 5 to 18 points (the more tower stands on it, the more it's worth), long pieces +3, **gold** pieces +15. If other pieces fall too, that's a **spill**: no points, −5 for each piece that fell (−15 at most), the fallen pieces are cleared away and play goes on. Pieces that just slide, rock or get nudged don't count. The tower only ends when a **crown** falls (−15 for whoever dropped it); the one that fell is outlined in red. On your turn, the **camera pad** on your phone turns the tower (drag ↔), looks higher/lower (drag ↕) and zooms (pinch or ＋/−). |
 
 Special blocks: **bombs** (explode on a hard knock), **chemical** blocks (explode when two touch),
 **ghost** blocks (vanish when hit), **ice** (slippery), **stone** (heavy).
 
 ### The towers
 
-In the lobby, Tower Pull shows a **Start at tower** picker (TV remote ◀ ▶, or the host's phone).
+In the lobby, Tower Pull shows a tower picker, and the tower you pick stands on the island for
+everyone to look at (and throw balls at). On the TV remote, ◀ ▶ go through the towers one by one and
+**OK** jumps to the next set: the Classics, the Wonders, and any towers you imported. The host's
+phone has the same picker, with all of them in one list.
+A game plays one tower per round, climbing from the one you pick: "3 towers" from tower 4 plays
+towers 4, 5 and 6. After the last tower comes the first.
+
+#### The Classics
+
 Towers 11–16 are the blueprint set: much more complicated structures, for groups who've mastered the first ten.
 Towers 17–21 are the megastructures: whole buildings of 240–630 pieces.
-A game plays one tower per round, climbing from the one you pick: "3 towers" from tower 4 plays
-towers 4, 5 and 6.
 
 | # | Tower | What makes it tricky |
 | --- | --- | --- |
@@ -54,10 +61,36 @@ towers 4, 5 and 6.
 | 20 | **The Cathedral** | 430 pieces: a nave with three flying buttresses down each side tied in by a course of 10-long pieces, twin towers at the west end, and a spire on a pivot. Three crowns. |
 | 21 | **Metropolis** | 630 pieces: eight towers of every height on one slab, tied together by eight sky-bridges, with crowned balconies hanging off the tallest. Eight crowns, two of them mid-bridge. |
 
+#### The Wonders
+
+Fourteen original structures, painted and each built around a structural trick of its own. They run
+from the sturdiest to the meanest.
+
+![The Wonders](docs/wonders.jpg)
+
+| # | Wonder | What makes it tricky |
+| --- | --- | --- |
+| 1 | **The Dragon** | 210 pieces, 23 high. The wings are long bones laid straight through its back, so left and right only balance each other, and horns at the back carry the jaws at the front. Four crowns, one in its claws. |
+| 2 | **The Party Cake** | 220 pieces: four tiers, each on a ring of candy-striped pillars. It isn't how many pillars you spoil that counts, but which ones. Seven candles on top, a crown on each. |
+| 3 | **Lift-Off** | 350 pieces: a rocket standing on its own flames, with two boosters strapped on by ties that run through all three and a launch tower holding it by the shoulder. Five crowns. |
+| 4 | **The Thousand-Year Bonsai** | 220 pieces: every branch is a see-saw with a cloud of leaves on each end, pinned down by the tree above it. Five crowns. |
+| 5 | **The Vertigo Express** | 470 pieces: a roller coaster on a ring of twenty slim trestles. The trestles hold up the track, and the track is all that steadies the trestles. Six crowns ride the train. |
+| 6 | **The Iron Tower** | 330 pieces, 30 high: four legs curving in too far to stand alone, held apart by the platforms across their tops. Five crowns. |
+| 7 | **The Kraken's Catch** | 430 pieces: four leaning tentacles hold a three-masted galleon out of the sea, and only the galleon keeps them apart. Five crowns. |
+| 8 | **The Ringed Planet** | 310 pieces: the ring's spokes are caught between the two halves of the planet, and only the weight of the top half stops them from tipping out. Two moons, six crowns. |
+| 9 | **Checkmate** | 320 pieces: six giant chessmen, each a balancing act with its own weak spot, and each wearing a crown. |
+| 10 | **Pagoda of Five Winds** | 310 pieces, 26 high: five wide roofs, each carrying everything above it, so a post pulled out low down is felt all the way up. Thirteen crowns, twelve of them on the corners of the roofs. |
+| 11 | **The Great Span** | 390 pieces: a suspension bridge whose two halves are see-saws, joined by nothing but the plank in the middle. Five crowns. |
+| 12 | **The Lost Temple** | 210 pieces: a hollow stepped pyramid. The stones beside every doorway are held at one end only. Two crowns, one of them deep inside. |
+| 13 | **Palace of Domes** | 380 pieces: five onion domes, each wider than its tower and standing on a ring of windows. Seven crowns. |
+| 14 | **Castle in the Clouds** | 230 pieces, 25 high: a castle on a cloud, and the whole cloud on one twisting beanstalk. Five crowns. |
+
 Each tower was tuned headlessly: it has to stand on its own, every piece has to slide out, no piece
 may rest on a single piece running the same way (pulling that one would drop it), and bot playtests
 check how long each lasts. A careless player (random pieces) drops a crown after about 8 pulls on
-Classic and about 3 on The Trident; a careful one lasts roughly 8–30 pulls on any of them.
+Classic and about 3 on The Trident; a careful one lasts roughly 8–30 pulls on any of them. The Wonders
+have more pieces to choose from, so they last longer: a careless player gets about 12 pulls out of
+The Dragon and 5 out of Castle in the Clouds, and a careful one usually lasts fifty or more.
 
 ## Controls (phone)
 
@@ -168,14 +201,15 @@ npm run dev          # http://localhost:5173
 * **F2** toggles an FPS / render-scale readout. Rendering resolution adapts automatically to keep weak
   TV GPUs smooth.
 * `npm run build` type-checks and outputs the static site to `dist/`.
-* `npm test` runs the quick checks (about a minute and a half): game rules, networking, levels, tower files, and that every
+* `npm test` runs the quick checks (under a minute on four cores): game rules, networking, levels, tower files, and that every
   tower stands on its own. CI runs it on every pull request and before every deploy.
 * `npm run test:physics` runs headless physics checks: every level must stand still when untouched,
   sample throws, and every Tower Pull tower must stand on its own with every piece able to slide out
-  (about 10 minutes, most of it pulling every piece of every tower).
-* `npm run test:towers` adds bot playtests of each tower (slow: around 20 minutes). `tests/towers-check.ts`
+  (about 20 minutes on four cores, most of it pulling every piece of every tower).
+* `npm run test:towers` adds bot playtests of each tower (slow: around 40 minutes). `tests/towers-check.ts`
   is a small tower lab: pass tower ids or numbers, `--survey` (which first pulls topple it),
-  `--games N` (random-pull bots), `--careful N` (bots that test before they pull). Try new designs
+  `--games N` (random-pull bots), `--careful N` (bots that test before they pull). It checks as many
+  towers at once as there are cores (`--jobs N` to change that). Try new designs
   in `tests/tower-variants.ts` before adding them to the game.
 
 ### Project layout
@@ -186,7 +220,9 @@ p/index.html          phone controller page
 src/shared/           protocol, networking (PeerJS / BroadcastChannel), QR encoder
 src/controller/       phone: motion.ts (pointer + flick detection), main.ts (UI)
 src/tv/sim/           physics (Rapier): blocks, levels, explosions, scoring, Tower Pull grab
-src/tv/sim/towers.ts  the twenty-one Tower Pull towers; pull.ts has the shared pulled-out/toppled rules
+src/tv/sim/towers.ts  the twenty-one classic Tower Pull towers; pull.ts has the shared pulled-out/toppled rules
+src/tv/sim/wonders/   the fourteen Wonders, one file each
+src/tv/sim/towerKit.ts  what towers are built from: layers, round layers, columns, paint
 src/tv/sim/towerFile.ts  tower file format: validation, structural checks, to/from JSON (no three.js/physics)
 src/tv/towerLoader.ts bundled tower files, ?tower= URLs, phone imports
 edit/index.html       Tower Editor page; src/editor/ has the plan view, 3D preview and document model
@@ -208,6 +244,10 @@ stand's top scores.
 Adding a tower in code: add an entry to `TOWERS` in `src/tv/sim/towers.ts`. `layer(b, y, { n, len, ang, cx, cz, skip, gold })`
 lays `n` pieces of length `len` side by side, running along `ang` (any angle), and returns the top;
 `piece()` places a single piece and `fill()` packs pieces across a span (handy for corbels).
+`src/tv/sim/towerKit.ts` has these and more: `disc()` for round layers, `turned()` for anything made on
+a lathe (domes, tree tops, chessmen), `column()` and `post()` for legs, `beams()` for decks and rafters.
+Every helper takes a `paint` ('#rrggbb', or a function that picks one per piece), and `b.color` is the brush
+for everything placed after it. The structures in `src/tv/sim/wonders/` are worked examples.
 The camera frames each tower automatically. Run `tsx tests/towers-check.ts <id> --survey --games 12`
 to check it.
 
@@ -215,7 +255,7 @@ to check it.
 
 **<https://penguin-grenade.github.io/topple-party/edit/>** is the Tower Editor: a top-down,
 layer-by-layer designer with a 3D preview. Place pieces, rows, crowns and plinths (snapping to the
-game's grid), duplicate a layer turned 90° with one key, and watch the checks panel flag overlaps,
+game's grid), paint them, duplicate a layer turned 90° with one key, and watch the checks panel flag overlaps,
 floating blocks and single-parallel supports as you go. **Settle test** builds the tower in the
 real physics engine and shows whether it stands; **Pull selected** pulls a piece the way a player
 would and reports a clean pull, a spill or a dropped crown. **Save .json** downloads the tower
@@ -255,5 +295,6 @@ runs the physics.
 * **Pointer drifts:** aim at the middle of the TV and tap **◎ Re-center**. Adjust sensitivity in ⚙.
 * **Choppy on the TV:** the game lowers its render resolution automatically. Press **F2** with a
   keyboard to see FPS. Blocks are drawn instanced (one draw call per kind of block), so even the
-  630-piece Metropolis is only a few dozen draw calls; if a TV still struggles, the big towers
-  (17–21) are the ones to skip.
+  630-piece Metropolis is only a few dozen draw calls and the Wonders are at most 150. The physics is a SIMD
+  build where the browser has it (Chrome 91 and up) and the plain one where it doesn't. If a TV still
+  struggles, the megastructures (Classics 17–21) and the biggest Wonders are the ones to skip.

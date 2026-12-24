@@ -295,28 +295,28 @@ function render() {
     };
     rounds.querySelector<HTMLButtonElement>('#rMinus')!.onclick = () => setRounds(-1);
     rounds.querySelector<HTMLButtonElement>('#rPlus')!.onclick = () => setRounds(1);
-    if (v.mode === 'pull' && v.tower) {
-      // which tower to start on (the game climbs one tower per round from there)
+    if (v.mode === 'pull' && v.tower && v.towers) {
+      // which tower to start on (the game goes on to the next one each round)
       const tw = document.createElement('div');
       tw.className = 'rounds tower';
-      tw.innerHTML = `<button id="tMinus">−</button><span>Start at tower ${v.tower}<small></small></span><button id="tPlus">+</button>`;
-      tw.querySelector('small')!.textContent = v.towerName ?? '';
+      tw.innerHTML = `<button id="tMinus">−</button><select aria-label="First tower"></select><button id="tPlus">+</button>`;
+      const sel = tw.querySelector('select')!;
+      let count = 0;
+      for (const { set, names } of v.towers) {
+        const group = document.createElement('optgroup');
+        group.label = set;
+        for (const name of names) group.append(new Option(name, String(++count)));
+        sel.append(group);
+      }
+      sel.value = String(v.tower);
       hp.appendChild(tw);
-      const count = v.towerCount ?? v.tower;
-      let tn = v.tower;
-      const minus = tw.querySelector<HTMLButtonElement>('#tMinus')!, plus = tw.querySelector<HTMLButtonElement>('#tPlus')!;
-      const setTower = (d: number) => {
-        tn = Math.max(1, Math.min(count, tn + d));
-        tw.querySelector('span')!.firstChild!.textContent = `Start at tower ${tn}`;
-        tw.querySelector('small')!.textContent = tn === v.tower ? v.towerName ?? '' : '…';
-        minus.disabled = tn <= 1;
-        plus.disabled = tn >= count;
-        send({ t: 'host', a: 'tower', n: tn });
+      const setTower = (n: number) => {
+        sel.value = String(n);
+        send({ t: 'host', a: 'tower', n });
       };
-      minus.disabled = tn <= 1;
-      plus.disabled = tn >= count;
-      minus.onclick = () => setTower(-1);
-      plus.onclick = () => setTower(1);
+      sel.onchange = () => setTower(Number(sel.value));
+      tw.querySelector<HTMLButtonElement>('#tMinus')!.onclick = () => setTower(((Number(sel.value) + count - 2) % count) + 1);
+      tw.querySelector<HTMLButtonElement>('#tPlus')!.onclick = () => setTower((Number(sel.value) % count) + 1);
       // tower files: paste one in (or pick a .json file) and the TV adds it to the list
       const imp = document.createElement('div');
       imp.className = 'importRow';

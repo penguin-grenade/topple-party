@@ -24,9 +24,12 @@ for (const def of TOWERS) {
       const n = back[i];
       const d = Math.max(Math.abs(o.x - n.x), Math.abs(o.y - n.y), Math.abs(o.z - n.z), Math.abs(o.sx - n.sx), Math.abs(o.sy - n.sy), Math.abs(o.sz - n.sz), Math.abs(angle(o.rotY) - angle(n.rotY)), Math.abs(o.baseY - n.baseY));
       if (o.type !== n.type) mismatch ||= `block ${i} type ${o.type} -> ${n.type}`;
+      if (o.color !== n.color) mismatch ||= `block ${i} color ${o.color} -> ${n.color}`;
       worst = Math.max(worst, d);
     });
   if (worst > 1e-3) mismatch ||= `blocks moved by up to ${worst.toFixed(4)}`;
+  const stands = (spec: ReturnType<typeof buildLevel>) => spec.plinths.map((p) => p.color).join();
+  if (stands(buildLevel(def, 1)) !== stands(buildLevel(towerFromJson(json), 1))) mismatch ||= 'plinth colors changed';
   const ok = v.ok && a.ok && !mismatch;
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${def.name.padEnd(16)} ${json.pieces.length} pieces ${json.crowns.length} crowns  ${mismatch}${v.errors.join('; ')}${a.errors.length ? ' ' + a.errors.slice(0, 3).join('; ') : ''}${a.warnings.length ? ' warnings: ' + a.warnings.slice(0, 2).join('; ') : ''}`);
